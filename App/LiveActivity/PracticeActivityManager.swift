@@ -1,6 +1,7 @@
 import ActivityKit
 import Foundation
 import Observation
+import OSLog
 import SwingCore
 import SwingSession
 
@@ -18,6 +19,7 @@ final class PracticeActivityManager {
         var isSimulated: Bool
     }
 
+    private static let logger = Logger(subsystem: "com.ferdinandpaloma.swingwright", category: "LiveActivity")
     private weak var controller: PracticeController?
     /// `Activity` is not Sendable, so ordered work looks it up by identifier.
     private var activityID: String?
@@ -67,7 +69,9 @@ final class PracticeActivityManager {
             enqueue { await Self.find(id)?.update(content) }
         } else if ActivityAuthorizationInfo().areActivitiesEnabled {
             // Requests fail in the background (for example a start from the watch); the next change retries.
-            activityID = try? Activity.request(attributes: PracticeActivityAttributes(isSimulated: snapshot.isSimulated), content: content).id
+            do {
+                activityID = try Activity.request(attributes: PracticeActivityAttributes(isSimulated: snapshot.isSimulated), content: content).id
+            } catch { Self.logger.error("Live Activity request failed: \(error.localizedDescription, privacy: .public)") }
         }
     }
 
