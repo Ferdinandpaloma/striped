@@ -152,22 +152,10 @@ struct SessionMachine: Sendable {
 }
 
 enum SessionPolicy {
-    /// Shorter workouts are never saved: the iPhone's few-second calibration also runs as a session.
-    static let minimumWorkoutDuration: TimeInterval = 30
-    /// Undelivered data from an iPhone-started session this short without swings is a calibration, not practice.
-    static let minimumImportDuration: TimeInterval = 10
     /// A forgotten session ends itself after this long without a swing, protecting the battery.
     static let autoStopInterval: TimeInterval = 20 * 60
     /// After the iPhone launches this app, how long to hold the workout open for its start command.
     static let remoteLaunchGrace: TimeInterval = 20
-
-    static func savesWorkout(_ config: WatchSessionConfig, activeDuration: TimeInterval) -> Bool {
-        config.saveWorkout && activeDuration >= minimumWorkoutDuration
-    }
-
-    static func keepsUndelivered(origin: SessionMachine.Origin, activeDuration: TimeInterval, swings: Int) -> Bool {
-        origin == .local || swings > 0 || activeDuration >= minimumImportDuration
-    }
 }
 
 /// Golfer preferences last received from the iPhone, used for sessions started on the wrist.
@@ -177,7 +165,9 @@ struct WatchPreferences: Codable, Sendable, Equatable {
     var targets: [Club: SwingTargets] = [:]
     var lastClub: Club = .iron
 
+    /// Calibrations use a fixed club and never save a workout, so they say nothing about preferences.
     mutating func adopt(_ config: WatchSessionConfig) {
+        guard !config.isCalibration else { return }
         latest = config
         targets[config.club] = config.targets
         lastClub = config.club

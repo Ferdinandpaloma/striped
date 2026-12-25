@@ -26,6 +26,8 @@ final class WatchController {
 
     let isMotionAvailable: Bool
     let isSimulationAvailable: Bool
+    /// The iPhone is recording a few seconds of stillness at address.
+    var isCalibrating: Bool { phase != .idle && config?.isCalibration == true }
     var canStart: Bool { phase == .idle && (isMotionAvailable || (useSimulation && isSimulationAvailable)) }
 
     @ObservationIgnored private var machine = SessionMachine()
@@ -184,7 +186,7 @@ final class WatchController {
             case .resume(let id): dispatch(.resume(id, .remote))
             case .stop(let id): dispatch(.stop(id, .remote))
             case .swing(let summary):
-                guard !isSimulatedSession, phase != .idle else { return }
+                guard !isSimulatedSession, !isCalibrating, phase != .idle else { return }
                 let isNews = tally.received(summary, isCaughtUp: pendingCount <= 2, at: Date())
                 if isNews { playSwingHaptic(onTarget: summary.isOnTarget) }
             case .status, .clockPing, .clockPong: break
@@ -246,7 +248,7 @@ final class WatchController {
         remoteLaunchTimeout = nil
         // The iPhone always wants real motion.
         isSimulatedSession = useSimulation && isSimulationAvailable && machine.origin == .local
-        club = config.club
+        if !config.isCalibration { club = config.club }
         tally = SwingTally()
         timer = ActiveTimer()
         sampleRate = nil
@@ -338,14 +340,12 @@ final class WatchController {
         consumer = nil
         await engine.end()
         if !isSimulatedSession, let config = machine.config {
-            let duration = timer.elapsed(at: Date())
             // The workout is still running here, which keeps the app awake for the last deliveries.
-            await outbox.close(config.sessionID, keepUndelivered: SessionPolicy.keepsUndelivered(
-                origin: machine.origin, activeDuration: duration, swings: tally.count))
+            await outbox.close(config.sessionID, keepUndelivered: !config.isCalibration)
             // The iPhone waits briefly for this before it closes the session; saving a workout can take longer.
             pendingCount = await outbox.pendingCount
             sendStatus()
-            await workout.end(save: SessionPolicy.savesWorkout(config, activeDuration: duration))
+            await workout.end(save: config.saveWorkout && !config.isCalibration)
         }
         clearState()
         sampleRate = nil
@@ -379,7 +379,7 @@ final class WatchController {
     // MARK: Persistence
 
     private func saveState() async {
-        guard !isSimulatedSession, let config = machine.config else { return }
+        guard !isSimulatedSession, let config = machine.config, !config.isCalibration else { return }
         // Batches written after this point still get unique numbers after a crash.
         let state = ActiveSessionState(config: config, isLocalOrigin: machine.origin == .local,
                                        reservedSequence: await engine.nextSequence + 200, isPaused: phase == .paused,
@@ -392,7 +392,7 @@ final class WatchController {
 
     private func adopt(_ config: WatchSessionConfig) {
         preferences.adopt(config)
-        if phase == .idle { club = config.club }
+        if phase == .idle, !config.isCalibration { club = config.club }
         savePreferences()
     }
 

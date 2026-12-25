@@ -8,6 +8,7 @@ struct RootView: View {
         Group {
             switch controller.phase {
             case .idle: StartView(controller: controller)
+            case _ where controller.isCalibrating: CalibrationView()
             case .starting: ProgressView("Starting…")
             case .stopping: ProgressView(controller.pendingCount > 0 ? "Sending to iPhone…" : "Finishing…")
             case .recording, .paused: LiveView(controller: controller)
@@ -20,6 +21,18 @@ struct RootView: View {
             Text(controller.alertMessage ?? "")
         }
         .task { await controller.requestPermissions() }
+    }
+}
+
+private struct CalibrationView: View {
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "figure.stand").font(.largeTitle).foregroundStyle(.green)
+            Text("Calibrating").font(.headline)
+            Text("Hold your address position").font(.footnote).foregroundStyle(.secondary)
+        }
+        .multilineTextAlignment(.center)
+        .accessibilityElement(children: .combine)
     }
 }
 

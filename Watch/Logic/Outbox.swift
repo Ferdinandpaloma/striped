@@ -258,6 +258,11 @@ actor Outbox {
     /// Queues everything left behind by earlier launches.
     func recoverLeftovers(excluding active: UUID?) {
         for session in sessionFolders() where session != active && ledger.count(for: session) == 0 {
+            if isCalibration(session) {
+                try? FileManager.default.removeItem(at: folder(session))
+                bundleCount = nil
+                continue
+            }
             bundle(session)
             removeIfEmpty(session)
         }
@@ -303,6 +308,11 @@ actor Outbox {
     private func folder(_ session: UUID) -> URL { root.appending(path: session.uuidString, directoryHint: .isDirectory) }
     private func url(_ key: OutboxLedger.Key) -> URL {
         folder(key.sessionID).appending(path: String(format: "%010d", key.sequence)).appendingPathExtension(Self.batchExtension)
+    }
+
+    private func isCalibration(_ session: UUID) -> Bool {
+        (try? Data(contentsOf: folder(session).appending(path: Self.configName)))
+            .flatMap { try? JSONDecoder().decode(WatchSessionConfig.self, from: $0) }?.isCalibration ?? false
     }
 
     private func contents(_ folder: URL) -> [URL] {

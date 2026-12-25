@@ -29,7 +29,8 @@ actor RecordingEngine {
     func begin(_ config: WatchSessionConfig, firstSequence: Int, outbox: Outbox?) {
         self.outbox = outbox
         assembler = BatchAssembler(sessionID: config.sessionID, firstSequence: firstSequence, isSimulated: outbox == nil)
-        detector = analyzer.makeDetector(source: .watch, club: config.club, settings: config.detectorSettings)
+        // A calibration is a moment of stillness; nothing in it is a swing.
+        detector = config.isCalibration ? nil : analyzer.makeDetector(source: .watch, club: config.club, settings: config.detectorSettings)
         decimator = nil
         clock = nil
         didReportStorage = false
