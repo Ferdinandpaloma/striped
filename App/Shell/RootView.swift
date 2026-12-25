@@ -1,0 +1,62 @@
+import SwiftUI
+import SwingSession
+import UIKit
+
+struct RootView: View {
+    @Environment(PracticeController.self) private var controller
+    @Environment(SessionLibrary.self) private var library
+    @Environment(Router.self) private var router
+    @State private var isReady = false
+
+    var body: some View {
+        Group {
+            if !isReady {
+                ProgressView("Opening your swing library")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Palette.canvas.ignoresSafeArea())
+            } else if !controller.settings.hasCompletedOnboarding {
+                OnboardingView()
+            } else {
+                tabs
+            }
+        }
+        .task {
+            await controller.bootstrap()
+            await LaunchOptions.apply(to: controller)
+            await library.reload(from: controller.store)
+            isReady = true
+        }
+        .task(id: controller.storeRevision) { await library.reload(from: controller.store) }
+        .onChange(of: controller.isActive, initial: true) { _, active in
+            UIApplication.shared.isIdleTimerDisabled = active
+        }
+        .onChange(of: controller.state) { old, new in
+            // Sessions can also start or stop from the watch, or stop themselves.
+            if new == .recording, old == .starting { router.tab = .practice }
+            if new == .idle, old == .stopping, let session = controller.session, session.endDate != nil {
+                router.finishedSession = SessionLink(id: session.id)
+            }
+        }
+        .rootErrorAlert()
+    }
+
+    private var tabs: some View {
+        @Bindable var router = router
+        return TabView(selection: $router.tab) {
+            HomeView().tabItem { Label("Home", systemImage: "house") }.tag(AppTab.home)
+            PracticeView().tabItem { Label("Practice", systemImage: "figure.golf") }.tag(AppTab.practice)
+            HistoryView().tabItem { Label("History", systemImage: "chart.xyaxis.line") }.tag(AppTab.history)
+            SettingsView().tabItem { Label("Settings", systemImage: "gearshape") }.tag(AppTab.settings)
+        }
+        .sheet(item: $router.finishedSession) { link in
+            NavigationStack {
+                SessionSummaryView(sessionID: link.id)
+                    .appDestinations()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) { Button("Done") { router.finishedSession = nil } }
+                    }
+            }
+            .presentsErrors()
+        }
+    }
+}
