@@ -49,7 +49,9 @@ struct SessionMachine: Sendable {
         }
     }
 
-    func hasEnded(_ id: UUID) -> Bool { ended.contains(id) }
+    /// Session to name in a status. When idle it is the last one that ended, which tells the iPhone that it is over
+    /// rather than never started; nil after a relaunch.
+    var linkSessionID: UUID? { config?.sessionID ?? ended.last }
 
     mutating func handle(_ event: Event) -> [Effect] {
         switch event {
@@ -108,7 +110,10 @@ struct SessionMachine: Sendable {
     }
 
     private mutating func start(_ config: WatchSessionConfig, _ origin: Origin) -> [Effect] {
-        guard config.sessionID != self.config?.sessionID, !hasEnded(config.sessionID) else { return [] }
+        // The iPhone repeats a start until it sees a status, so answer instead of starting again.
+        guard config.sessionID != self.config?.sessionID, !ended.contains(config.sessionID) else {
+            return origin == .remote ? [.sendStatus] : []
+        }
         guard phase == .idle else {
             // The iPhone only starts a session it has already adopted, so its session wins.
             guard origin == .remote else { return [] }

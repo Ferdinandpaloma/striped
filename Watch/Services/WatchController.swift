@@ -233,7 +233,9 @@ final class WatchController {
             // Do not announce a session whose sensors failed to start.
             if case .start(let config) = message, machine.config?.sessionID != config.sessionID { return }
             if !isSimulatedSession { send(message) }
-        case .sendStatus: sendStatus()
+        case .sendStatus:
+            pendingCount = await outbox.pendingCount
+            sendStatus()
         }
     }
 
@@ -340,6 +342,9 @@ final class WatchController {
             // The workout is still running here, which keeps the app awake for the last deliveries.
             await outbox.close(config.sessionID, keepUndelivered: SessionPolicy.keepsUndelivered(
                 origin: machine.origin, activeDuration: duration, swings: tally.count))
+            // The iPhone waits briefly for this before it closes the session; saving a workout can take longer.
+            pendingCount = await outbox.pendingCount
+            sendStatus()
             await workout.end(save: SessionPolicy.savesWorkout(config, activeDuration: duration))
         }
         clearState()
@@ -410,10 +415,9 @@ final class WatchController {
 
     private func sendStatus() {
         // A simulated session is private to the watch.
-        let isIdle = isSimulatedSession || machine.linkPhase == .idle
         let battery = WKInterfaceDevice.current().batteryLevel
         link.send(.status(WatchStatus(
-            phase: isIdle ? .idle : machine.linkPhase, sessionID: isIdle ? nil : machine.config?.sessionID,
+            phase: isSimulatedSession ? .idle : machine.linkPhase, sessionID: isSimulatedSession ? nil : machine.linkSessionID,
             sampleRate: sampleRate ?? 0, batteryLevel: battery >= 0 ? Double(battery) : nil,
             pendingBatches: pendingCount)))
     }
