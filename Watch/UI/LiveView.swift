@@ -94,7 +94,7 @@ private struct SwingGlanceView: View {
         if controller.isSimulatedSession {
             Label("Simulated", systemImage: "waveform.path").font(.footnote).foregroundStyle(.purple)
         } else if controller.recordsOnlyWhileAwake {
-            Label("May stop when wrist drops", systemImage: "exclamationmark.triangle.fill")
+            Label("Keep wrist raised", systemImage: "exclamationmark.triangle.fill")
                 .font(.footnote)
                 .foregroundStyle(.orange)
                 .lineLimit(1)

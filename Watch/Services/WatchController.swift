@@ -46,6 +46,7 @@ final class WatchController {
     @ObservationIgnored private let stateFile: URL
 
     private static let preferencesKey = "watchPreferences"
+    private static let motionDenied = "Motion access is off. Turn it on in Settings › Privacy & Security › Motion & Fitness."
     private static let clockKey = "motionClockIsContinuous"
 
     private init() {
@@ -141,7 +142,7 @@ final class WatchController {
     func start() {
         guard canStart else { return }
         if MotionRecorder.isDenied, !useSimulation {
-            alertMessage = "Motion access is off. Turn it on in Settings › Privacy & Security › Motion & Fitness."
+            alertMessage = Self.motionDenied
             return
         }
         dispatch(.start(preferences.makeConfig(club: club, date: Date()), .local))
@@ -172,7 +173,11 @@ final class WatchController {
         case .message(let message):
             switch message {
             case .start(let config):
-                guard isMotionAvailable else { sendStatus(); return }
+                guard isMotionAvailable, !MotionRecorder.isDenied else {
+                    if isMotionAvailable { alertMessage = Self.motionDenied }
+                    sendStatus() // idle: tells the iPhone that this watch did not join
+                    return
+                }
                 adopt(config)
                 dispatch(.start(config, .remote))
             case .pause(let id): dispatch(.pause(id, .remote))
