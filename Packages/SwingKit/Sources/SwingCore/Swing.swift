@@ -134,13 +134,15 @@ public struct SessionRecord: Codable, Sendable, Hashable, Identifiable {
     public var isSimulated: Bool
     public var insights: [CoachingInsight]
     public var notes: String
+    /// Impact times of detections the golfer deleted, so reanalysis does not bring them back.
+    public var removedImpacts: [TimeInterval]
 
     public init(id: UUID = UUID(), startDate: Date, endDate: Date? = nil, activeDuration: TimeInterval = 0, club: Club,
                 swings: [SwingRecord] = [], sources: [SensorSource] = [], isSimulated: Bool = false,
-                insights: [CoachingInsight] = [], notes: String = "") {
+                insights: [CoachingInsight] = [], notes: String = "", removedImpacts: [TimeInterval] = []) {
         self.id = id; self.startDate = startDate; self.endDate = endDate; self.activeDuration = activeDuration
         self.club = club; self.swings = swings; self.sources = sources; self.isSimulated = isSimulated
-        self.insights = insights; self.notes = notes
+        self.insights = insights; self.notes = notes; self.removedImpacts = removedImpacts
     }
 }
 

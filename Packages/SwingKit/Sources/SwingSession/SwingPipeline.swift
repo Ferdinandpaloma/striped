@@ -28,9 +28,9 @@ public actor SwingPipeline {
     private var context: AnalysisContext
     private var detectors: [SensorSource: any SwingDetecting] = [:]
     private var buffers: [SensorSource: [MotionSample]] = [:]
-    private var pending: [DetectedSwing] = []
-    private var lastImpact: TimeInterval?
-    private var swingCount: Int
+    private var pending: [(swing: DetectedSwing, club: Club)] = []
+    private var accepted: [(impact: TimeInterval, rank: Int)] = []
+    private var swingCount = 0
     private let anchorDate: Date
     private var anchorTime: TimeInterval?
     private var isSimulated = false
@@ -38,13 +38,12 @@ public actor SwingPipeline {
     public private(set) var hasLateData = false
 
     public init(sessionID: UUID, analyzer: any SwingAnalyzing, context: AnalysisContext, anchorDate: Date,
-                anchorTime: TimeInterval? = nil, startingIndex: Int = 0, configuration: Configuration = .init()) {
+                anchorTime: TimeInterval? = nil, configuration: Configuration = .init()) {
         self.sessionID = sessionID
         self.analyzer = analyzer
         self.context = context
         self.anchorDate = anchorDate
         self.anchorTime = anchorTime
-        swingCount = startingIndex
         self.configuration = configuration
     }
 
@@ -111,10 +110,25 @@ public actor SwingPipeline {
     }
 
     private func accept(_ swing: DetectedSwing) {
-        guard swing.source == activeDetectionSource else { return }
-        if let lastImpact, abs(swing.timeline.impact - lastImpact) < configuration.minimumSwingSpacing { return }
-        lastImpact = swing.timeline.impact
-        pending.append(swing)
+        guard let rank = Self.detectionPriority.firstIndex(of: swing.source) else { return }
+        let now = newestTime
+        // Leave detection to a better source that is keeping up.
+        let hasBetterSource = Self.detectionPriority[..<rank].contains {
+            guard let last = buffers[$0]?.last?.timestamp else { return false }
+            return now - last < configuration.failoverDelay
+        }
+        guard !hasBetterSource else { return }
+        let impact = swing.timeline.impact
+        if let same = accepted.first(where: { abs($0.impact - impact) < configuration.minimumSwingSpacing }) {
+            // A better source caught up after a fallback already reported this swing.
+            if rank < same.rank { hasLateData = true }
+            return
+        }
+        // A backlog is analyzed now with what is buffered, then again with everything when the session ends.
+        if now - swing.timeline.finish > configuration.failoverDelay { hasLateData = true }
+        accepted.append((impact, rank))
+        accepted.removeAll { now - $0.impact > 600 }
+        pending.append((swing, context.club))
     }
 
     private func trim(_ source: SensorSource, before cutoff: TimeInterval) {
@@ -125,19 +139,21 @@ public actor SwingPipeline {
 
     private func analyzeReady(force: Bool) -> [SwingRecord] {
         var output: [SwingRecord] = []
-        while let swing = pending.first {
+        while let (swing, club) = pending.first {
             let needed = swing.timeline.finish + configuration.postRoll
             let everyoneArrived = buffers.values.allSatisfy { ($0.last?.timestamp ?? -.infinity) >= needed }
             guard force || everyoneArrived || newestTime >= needed + configuration.maxSensorLag else { break }
             pending.removeFirst()
             let capture = MotionCapture(streams: buffers)
                 .clipped(to: (swing.timeline.address - configuration.preRoll)...needed)
-            let analysis = analyzer.analyze(swing, capture: capture, context: context)
+            var swingContext = context
+            swingContext.club = club
+            let analysis = analyzer.analyze(swing, capture: capture, context: swingContext)
             swingCount += 1
             output.append(SwingRecord(
                 sessionID: sessionID, index: swingCount,
                 date: anchorDate.addingTimeInterval(swing.timeline.impact - (anchorTime ?? swing.timeline.impact)),
-                club: context.club, timeline: swing.timeline, metrics: analysis.metrics, quality: analysis.quality,
+                club: club, timeline: swing.timeline, metrics: analysis.metrics, quality: analysis.quality,
                 confidence: analysis.confidence, isSimulated: isSimulated))
         }
         return output

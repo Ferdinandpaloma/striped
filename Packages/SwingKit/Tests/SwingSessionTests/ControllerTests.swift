@@ -81,9 +81,7 @@ import SwingStore
         let id = try #require(rig.controller.session?.id)
         let recorded = try await rig.store.rawCapture(sessionID: id)[.watch].last?.timestamp ?? 0
         await rig.controller.stop()
-        withKnownIssue("pause() leaves .recording before sources flush, so their last batch is discarded") {
-            #expect(recorded > 6.9)
-        }
+        #expect(recorded > 6.9)
     }
 
     @Test func startFailureReturnsToIdle() async throws {
@@ -169,9 +167,7 @@ enum FakeDetectorTimeline {
         for t in stride(from: 2.0, to: 20, by: 1) { rig.watch.emit(t..<(t + 1), impacts: [6.5]) }
         await rig.settle()
         let finished = try #require(await rig.controller.stop())
-        withKnownIssue("A detection more than failoverDelay behind another sensor is dropped without setting hasLateData") {
-            #expect(finished.swings.count == 1)
-        }
+        #expect(finished.swings.count == 1)
     }
 
     @Test func outOfOrderBatchesAreRecoveredWhenStopping() async throws {
@@ -256,9 +252,7 @@ enum FakeDetectorTimeline {
         #expect(abs(record.activeDuration - 19.98) < 0.01)
         #expect(rig.controller.state == .idle && rig.controller.session == nil)
         let end = try #require(record.endDate)
-        withKnownIssue("An imported session ends at the time of import, not when it was recorded") {
-            #expect(end.timeIntervalSince(record.startDate) < 60)
-        }
+        #expect(end.timeIntervalSince(record.startDate) < 60)
         // Delivered twice.
         await rig.controller.importBatches(batches, config: config)
         #expect(try await rig.store.session(id: config.sessionID)?.swings.map(\.id) == record.swings.map(\.id))
@@ -270,9 +264,7 @@ enum FakeDetectorTimeline {
                                            config: config)
         let record = try #require(try await rig.store.session(id: config.sessionID))
         #expect(record.swings.count == 1)
-        withKnownIssue("Importing drops MotionBatch.isSimulated, so synthetic swings are shown as real") {
-            #expect(record.isSimulated && record.swings.allSatisfy { $0.isSimulated })
-        }
+        #expect(record.isSimulated && record.swings.allSatisfy { $0.isSimulated })
     }
 
     @Test func dataImportedDuringTheSessionIsUsedWhenItStops() async throws {
@@ -315,9 +307,7 @@ enum FakeDetectorTimeline {
         #expect(rig.controller.swings.map(\.index) == [1, 2])
         #expect(rig.controller.session?.insights.first?.evidence == "2 swings, 0 earlier")
         await rig.controller.reanalyze(sessionID: session.id)
-        withKnownIssue("Reanalysis restores swings the golfer deleted") {
-            #expect(rig.controller.swings.map(\.timeline.impact) == [5, 25])
-        }
+        #expect(rig.controller.swings.map(\.timeline.impact) == [5, 25])
     }
 
     @Test func numberingContinuesAfterDeletingDuringPractice() async throws {
@@ -330,9 +320,7 @@ enum FakeDetectorTimeline {
         #expect(await eventually { controller.swings.count == 2 })
         let indices = controller.swings.map(\.index)
         await controller.stop()
-        withKnownIssue("SwingPipeline.swingCount is not told about deletions, so numbering skips") {
-            #expect(indices == [1, 2])
-        }
+        #expect(indices == [1, 2])
     }
 
     @Test func sessionsCanBeDeletedButNotWhileRecording() async throws {

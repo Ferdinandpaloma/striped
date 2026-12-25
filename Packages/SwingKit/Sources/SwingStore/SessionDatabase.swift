@@ -52,6 +52,7 @@ actor SessionDatabase {
             Self.set(model, \.isSimulated, record.isSimulated)
             Self.set(model, \.insights, try Self.encoder.encode(record.insights))
             Self.set(model, \.notes, record.notes)
+            Self.set(model, \.removedImpacts, record.removedImpacts)
 
             var remaining = Dictionary(model.swings.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             for swing in record.swings {
@@ -122,6 +123,6 @@ actor SessionDatabase {
         return SessionRecord(id: model.id, startDate: model.startDate, endDate: model.endDate,
                              activeDuration: model.activeDuration, club: club, swings: swings,
                              sources: list(model.sources), isSimulated: model.isSimulated,
-                             insights: list(model.insights), notes: model.notes)
+                             insights: list(model.insights), notes: model.notes, removedImpacts: model.removedImpacts)
     }
 }

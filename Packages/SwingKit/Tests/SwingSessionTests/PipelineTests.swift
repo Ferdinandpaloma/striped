@@ -48,7 +48,7 @@ import SwingStore
         _ = await p.ingest(batch(.watch, 0..<6, [5])) // detected, waiting for headphones
         await p.setClub(.putter)
         let swings = await p.flush()
-        withKnownIssue("Pending swings are recorded with the club selected after them") { #expect(swings.map(\.club) == [.driver]) }
+        #expect(swings.map(\.club) == [.driver])
     }
 }
 
