@@ -1,0 +1,165 @@
+import Foundation
+import SwingCore
+
+/// Turns ordered per-sensor batches into analyzed swings. Tolerates missing sensors, gaps and latency.
+///
+/// The best available source detects swings; every other stream only contributes metrics. After a
+/// detection the pipeline waits (in stream time) for slower sensors before analyzing.
+public actor SwingPipeline {
+    public struct Configuration: Sendable {
+        public var preRoll: TimeInterval = 1
+        public var postRoll: TimeInterval = 0.5
+        /// Extra stream time to wait for lagging sensors.
+        public var maxSensorLag: TimeInterval = 1.5
+        public var bufferDuration: TimeInterval = 40
+        /// A higher-priority source silent for this long hands detection to the next one.
+        public var failoverDelay: TimeInterval = 3
+        /// Two detections whose impacts are closer than this are the same swing.
+        public var minimumSwingSpacing: TimeInterval = 1.5
+        public init() {}
+    }
+
+    /// Highest priority first. Headphones never detect: head motion alone cannot identify a swing.
+    static let detectionPriority: [SensorSource] = [.watch, .externalLeadArm, .externalTrailArm, .phone]
+
+    private let analyzer: any SwingAnalyzing
+    private let configuration: Configuration
+    private let sessionID: UUID
+    private var context: AnalysisContext
+    private var detectors: [SensorSource: any SwingDetecting] = [:]
+    private var buffers: [SensorSource: [MotionSample]] = [:]
+    private var pending: [DetectedSwing] = []
+    private var lastImpact: TimeInterval?
+    private var swingCount: Int
+    private let anchorDate: Date
+    private var anchorTime: TimeInterval?
+    private var isSimulated = false
+    /// True when samples arrived too late for live analysis; the session should be reanalyzed from raw data.
+    public private(set) var hasLateData = false
+
+    public init(sessionID: UUID, analyzer: any SwingAnalyzing, context: AnalysisContext, anchorDate: Date,
+                anchorTime: TimeInterval? = nil, startingIndex: Int = 0, configuration: Configuration = .init()) {
+        self.sessionID = sessionID
+        self.analyzer = analyzer
+        self.context = context
+        self.anchorDate = anchorDate
+        self.anchorTime = anchorTime
+        swingCount = startingIndex
+        self.configuration = configuration
+    }
+
+    public func setClockOffset(_ offset: ClockOffset, for source: SensorSource) {
+        context.clockOffsets[source] = offset
+    }
+
+    public func setClub(_ club: Club) {
+        guard club != context.club else { return }
+        context.club = club
+        detectors.removeAll()
+    }
+
+    /// Phase in progress on the active detection source.
+    public var currentPhase: SwingPhase? { activeDetectionSource.flatMap { detectors[$0]?.currentPhase } }
+
+    /// Drops in-progress detection, for example across a pause.
+    public func interrupt() -> [SwingRecord] {
+        let finished = flush()
+        for key in detectors.keys { detectors[key]?.reset() }
+        return finished
+    }
+
+    public func ingest(_ batch: MotionBatch) -> [SwingRecord] {
+        isSimulated = isSimulated || batch.isSimulated
+        let source = batch.source
+        var last = buffers[source]?.last?.timestamp ?? -.infinity
+        var accepted: [MotionSample] = []
+        accepted.reserveCapacity(batch.samples.count)
+        for sample in batch.samples {
+            guard sample.timestamp.isFinite, sample.timestamp > last else { continue }
+            accepted.append(sample)
+            last = sample.timestamp
+        }
+        if accepted.count < batch.samples.count { hasLateData = true }
+        guard let newest = accepted.last?.timestamp else { return [] }
+        if anchorTime == nil { anchorTime = accepted[0].timestamp }
+
+        buffers[source, default: []].append(contentsOf: accepted)
+        trim(source, before: newest - configuration.bufferDuration)
+
+        if Self.detectionPriority.contains(source) {
+            var detector = detectors[source]
+                ?? analyzer.makeDetector(source: source, club: context.club, settings: context.settings)
+            for sample in accepted {
+                if let swing = detector.process(sample) { accept(swing) }
+            }
+            detectors[source] = detector
+        }
+        return analyzeReady(force: false)
+    }
+
+    /// Analyzes everything pending without waiting for more data.
+    public func flush() -> [SwingRecord] { analyzeReady(force: true) }
+
+    private var newestTime: TimeInterval { buffers.values.compactMap { $0.last?.timestamp }.max() ?? -.infinity }
+
+    private var activeDetectionSource: SensorSource? {
+        let now = newestTime
+        return Self.detectionPriority.first {
+            guard let last = buffers[$0]?.last?.timestamp else { return false }
+            return now - last < configuration.failoverDelay
+        }
+    }
+
+    private func accept(_ swing: DetectedSwing) {
+        guard swing.source == activeDetectionSource else { return }
+        if let lastImpact, abs(swing.timeline.impact - lastImpact) < configuration.minimumSwingSpacing { return }
+        lastImpact = swing.timeline.impact
+        pending.append(swing)
+    }
+
+    private func trim(_ source: SensorSource, before cutoff: TimeInterval) {
+        guard let buffer = buffers[source], let first = buffer.first,
+              first.timestamp < cutoff - 10 else { return } // trim in 10 s chunks to amortize the copy
+        buffers[source] = Array(buffer.drop { $0.timestamp < cutoff })
+    }
+
+    private func analyzeReady(force: Bool) -> [SwingRecord] {
+        var output: [SwingRecord] = []
+        while let swing = pending.first {
+            let needed = swing.timeline.finish + configuration.postRoll
+            let everyoneArrived = buffers.values.allSatisfy { ($0.last?.timestamp ?? -.infinity) >= needed }
+            guard force || everyoneArrived || newestTime >= needed + configuration.maxSensorLag else { break }
+            pending.removeFirst()
+            let capture = MotionCapture(streams: buffers)
+                .clipped(to: (swing.timeline.address - configuration.preRoll)...needed)
+            let analysis = analyzer.analyze(swing, capture: capture, context: context)
+            swingCount += 1
+            output.append(SwingRecord(
+                sessionID: sessionID, index: swingCount,
+                date: anchorDate.addingTimeInterval(swing.timeline.impact - (anchorTime ?? swing.timeline.impact)),
+                club: context.club, timeline: swing.timeline, metrics: analysis.metrics, quality: analysis.quality,
+                confidence: analysis.confidence, isSimulated: isSimulated))
+        }
+        return output
+    }
+
+    /// Replays a stored capture through a fresh pipeline in time order.
+    public static func reanalyze(_ capture: MotionCapture, sessionID: UUID, analyzer: any SwingAnalyzing,
+                                 context: AnalysisContext, startDate: Date, isSimulated: Bool) async -> [SwingRecord] {
+        guard let start = capture.streams.values.compactMap({ $0.first?.timestamp }).min() else { return [] }
+        let pipeline = SwingPipeline(sessionID: sessionID, analyzer: analyzer, context: context,
+                                     anchorDate: startDate, anchorTime: start)
+        let chunk = 0.5
+        var pieces: [(slot: Int, batch: MotionBatch)] = []
+        for (source, samples) in capture.streams {
+            for (slot, group) in Dictionary(grouping: samples, by: { Int(($0.timestamp - start) / chunk) }) {
+                pieces.append((slot, MotionBatch(sessionID: sessionID, source: source, sequence: slot,
+                                                 samples: group, isSimulated: isSimulated)))
+            }
+        }
+        pieces.sort { ($0.slot, $0.batch.source.rawValue) < ($1.slot, $1.batch.source.rawValue) }
+        var swings: [SwingRecord] = []
+        for piece in pieces { swings += await pipeline.ingest(piece.batch) }
+        return await swings + pipeline.flush()
+    }
+}
