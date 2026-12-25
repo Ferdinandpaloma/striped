@@ -61,9 +61,10 @@ final class AudioEventObserver {
 
     init(engine: AVAudioEngine, handler: @escaping @MainActor @Sendable (Event) -> Void) {
         func observe(_ name: Notification.Name, object: Any? = nil, _ event: @escaping @Sendable (Notification) -> Event?) {
-            tokens.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { note in
+            tokens.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: nil) { note in
                 guard let event = event(note) else { return }
-                MainActor.assumeIsolated { handler(event) }
+                // Never handled inline: stopping an engine while it posts its own notification can deadlock.
+                Task { @MainActor in handler(event) }
             })
         }
         // Posted when a route change alters the hardware format; the engine has already stopped.

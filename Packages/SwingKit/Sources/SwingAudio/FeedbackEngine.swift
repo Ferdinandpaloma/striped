@@ -71,7 +71,7 @@ public final class FeedbackEngine: FeedbackDelivering {
         do { try engine.start() } catch { return false }
         chimingCue = cue
         player.volume = cue.volume
-        player.scheduleBuffer(chime, at: nil, options: [], completionCallbackType: .dataPlayedBack) { [weak self] _ in
+        player.scheduleBuffer(chime, at: nil, options: [], completionCallbackType: .dataPlayedBack) { @Sendable [weak self] _ in
             Task { @MainActor in self?.chimeEnded(generation) }
         }
         player.play()
