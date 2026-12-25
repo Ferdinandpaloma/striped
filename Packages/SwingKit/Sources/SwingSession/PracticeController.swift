@@ -47,6 +47,7 @@ public final class PracticeController {
     private var segmentStart: Date?
     private var lastActivity = Date()
     private var isBootstrapped = false
+    private var isDrainingPause = false
 
     public init(store: any SessionStoring, analyzer: any SwingAnalyzing, coach: any Coaching,
                 feedback: (any FeedbackDelivering)?, sources: [any MotionSource],
@@ -133,6 +134,9 @@ public final class PracticeController {
             anchorDate: config.startDate)
         self.pipeline = pipeline
 
+        // Batches may arrive while slower sources are still starting, so the session exists first.
+        let previousSession = session
+        session = SessionRecord(id: config.sessionID, startDate: config.startDate, club: config.club, isSimulated: isSimulated)
         var started: [any MotionSource] = []
         var failures: [String] = []
         for source in currentSources {
@@ -152,15 +156,13 @@ public final class PracticeController {
         guard !started.isEmpty else {
             sessionTasks = []
             self.pipeline = nil
+            session = previousSession
             state = .idle
             errorMessage = (["No motion sensor could start."] + failures).joined(separator: "\n")
             return
         }
         activeSources = started
-        let record = SessionRecord(id: config.sessionID, startDate: config.startDate, club: config.club,
-                                   sources: [], isSimulated: isSimulated)
-        session = record
-        await persist(record)
+        if let session { await persist(session) }
         lastActivity = Date()
         segmentStart = Date()
         state = .recording
@@ -179,8 +181,13 @@ public final class PracticeController {
         state = .paused
         accumulated = elapsed()
         segmentStart = nil
+        isDrainingPause = true
         for source in activeSources { await source.pause() }
-        if let pipeline { await record(pipeline.interrupt()) }
+        // Sources flush a final batch on pause; let the consumers drain it.
+        try? await Task.sleep(for: .milliseconds(200))
+        isDrainingPause = false
+        guard state == .paused, let pipeline else { return }
+        await record(pipeline.interrupt())
         currentPhase = nil
     }
 
@@ -230,7 +237,7 @@ public final class PracticeController {
     }
 
     private func receive(_ batch: MotionBatch, from source: any MotionSource) async {
-        guard state == .recording || state == .stopping, let pipeline, batch.sessionID == session?.id else { return }
+        guard [.starting, .recording, .stopping].contains(state) || isDrainingPause, let pipeline, batch.sessionID == session?.id else { return }
         if let last = batch.samples.last { liveRotation[batch.source] = last.rotationRateMagnitude }
         if session?.sources.contains(batch.source) == false { session?.sources.append(batch.source) }
         if settings.keepRawRecordings {
@@ -245,7 +252,8 @@ public final class PracticeController {
     private func record(_ swings: [SwingRecord]) async {
         guard !swings.isEmpty, session != nil else { return }
         lastActivity = Date()
-        for swing in swings {
+        for var swing in swings {
+            swing.index = self.swings.count + 1 // deletions may have renumbered
             session?.swings.append(swing)
             feedback?.swingCompleted(swing, settings: settings)
             let summary = summary(for: swing)
@@ -291,10 +299,14 @@ public final class PracticeController {
             for batch in batches { try await store.appendRaw(batch) }
             // The live session is reanalyzed when it stops.
             if isActive, session?.id == config.sessionID { needsReanalysis = true; return }
-            if try await store.session(id: config.sessionID) == nil {
-                try await store.save(SessionRecord(id: config.sessionID, startDate: config.startDate, endDate: Date(),
-                                                   club: config.club))
-            }
+            let times = batches.flatMap { [$0.samples.first?.timestamp, $0.samples.last?.timestamp].compactMap { $0 } }
+            let end = config.startDate.addingTimeInterval((times.max() ?? 0) - (times.min() ?? 0))
+            var record = try await store.session(id: config.sessionID)
+                ?? SessionRecord(id: config.sessionID, startDate: config.startDate, club: config.club,
+                                 isSimulated: batches.contains(where: \.isSimulated))
+            record.endDate = max(record.endDate ?? end, end)
+            if session?.id == record.id { session?.endDate = record.endDate }
+            try await store.save(record)
         } catch { report(error); return }
         await reanalyze(sessionID: config.sessionID)
     }
@@ -315,7 +327,9 @@ public final class PracticeController {
             for source in currentSources { context.clockOffsets[source.source] = await source.clockOffset() }
             var swings = await SwingPipeline.reanalyze(capture, sessionID: sessionID, analyzer: analyzer, context: context,
                                                        startDate: record.startDate, isSimulated: record.isSimulated)
+            swings.removeAll { swing in record.removedImpacts.contains { abs($0 - swing.timeline.impact) < 0.5 } }
             for i in swings.indices {
+                swings[i].index = i + 1
                 guard let old = record.swings.first(where: {
                     abs($0.timeline.impact - swings[i].timeline.impact) < 0.5
                 }) else { continue }
@@ -349,6 +363,7 @@ public final class PracticeController {
     public func deleteSwing(_ swing: SwingRecord) async {
         await edit(swing.sessionID) { record in
             record.swings.removeAll { $0.id == swing.id }
+            record.removedImpacts.append(swing.timeline.impact)
             for i in record.swings.indices { record.swings[i].index = i + 1 }
         }
     }
@@ -397,7 +412,8 @@ public final class PracticeController {
         do {
             await device.prepare()
             let stream = device.batches()
-            try await device.start(WatchSessionConfig(sessionID: UUID(), startDate: Date(), club: .iron, settings: settings))
+            try await device.start(WatchSessionConfig(sessionID: UUID(), startDate: Date(), club: .iron, settings: settings,
+                                                      isCalibration: true))
             let collector = Task {
                 var samples: [MotionSample] = []
                 for await batch in stream {
