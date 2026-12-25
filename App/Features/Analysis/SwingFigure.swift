@@ -49,10 +49,11 @@ struct SwingFigure: View {
             context.stroke(body, with: .color(Palette.neutralMark.opacity(0.7)), style: .init(lineWidth: 3, lineCap: .round))
 
             let top = motion.relative(.top), impact = motion.relative(.impact)
-            for (range, color) in [(0.0...max(0, top), Palette.backswing), (top...max(top, impact), Palette.downswing)] {
+            // Wider underneath, so both stay visible where they overlap.
+            for (range, color, width) in [(0.0...max(0, top), Palette.backswing, 9.0), (top...max(top, impact), Palette.downswing, 3.0)] {
                 var path = Path()
                 path.addLines(motion.hands.filter { range.contains($0.time) }.map(place))
-                context.stroke(path, with: .color(color), style: .init(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                context.stroke(path, with: .color(color), style: .init(lineWidth: width, lineCap: .round, lineJoin: .round))
             }
             if let now = motion.hands.min(by: { abs($0.time - playhead.time) < abs($1.time - playhead.time) }) {
                 var arm = Path(); arm.move(to: shoulder); arm.addLine(to: place(now))

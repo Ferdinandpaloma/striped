@@ -10,7 +10,7 @@ struct SwingAnalysisView: View {
     @Environment(SessionLibrary.self) private var library
     @Environment(\.dismiss) private var dismiss
     @State private var loading = Loading.loading
-    @State private var playhead = Playhead()
+    @State private var playhead = Playhead(time: LaunchOptions.has("-atTop") ? 0.7 : 0)
     @State private var confirmsRemoval = false
 
     var body: some View {

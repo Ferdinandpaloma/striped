@@ -45,7 +45,8 @@ extension View {
     func motionAxes() -> some View {
         chartXAxis {
             AxisMarks(values: .automatic(desiredCount: 5)) { value in
-                AxisValueLabel { if let t = value.as(Double.self) { Text(String(format: "%.1f s", t)) } }
+                AxisTick().foregroundStyle(Palette.neutralMark)
+                if let t = value.as(Double.self) { AxisValueLabel(String(format: "%.1f s", t), anchor: .top) }
             }
         }
         .chartYAxis {

@@ -129,9 +129,11 @@ extension [MotionPoint] {
 /// Shared scrub position. Only views that draw the playhead observe `time`, so charts are not rebuilt per frame.
 @MainActor @Observable
 final class Playhead {
-    var time = 0.0
+    var time: Double
     private(set) var isPlaying = false
     @ObservationIgnored private var task: Task<Void, Never>?
+
+    init(time: Double = 0) { self.time = time }
 
     /// Quarter speed.
     func toggle(over span: ClosedRange<Double>) {

@@ -184,7 +184,10 @@ struct TempoDistributionCard: View {
                 }
             }
             .chartXScale(domain: low...high)
-            .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) { v in AxisValueLabel { if let x = v.as(Double.self) { Text(String(format: "%.1f", x)) } } } }
+            .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) { v in
+                AxisTick().foregroundStyle(Palette.neutralMark)
+                if let x = v.as(Double.self) { AxisValueLabel(String(format: "%.1f", x), anchor: .top) }
+            } }
             .chartYAxis { AxisMarks(values: .automatic(desiredCount: 3)) { v in
                 AxisGridLine().foregroundStyle(Palette.line)
                 if let n = v.as(Double.self), n == n.rounded() { AxisValueLabel(String(Int(n))) }

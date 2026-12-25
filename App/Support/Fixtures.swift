@@ -6,6 +6,7 @@ import SwingCore
 import SwingSession
 import SwingStore
 import SwingAnalytics
+import SwingSimulation
 
 /// Small hand-made records for previews and screenshots. Always marked simulated.
 enum Fixtures {
@@ -13,10 +14,13 @@ enum Fixtures {
         var s = UserSettings(); s.hasCompletedOnboarding = true; s.useSimulatedSensors = true; return s
     }()
 
-    static func timeline(start: TimeInterval, back: Double, down: Double) -> SwingTimeline {
-        let top = start + back, impact = top + down
-        return SwingTimeline(address: start - 0.6, takeaway: start, backswing: start + 0.18, top: top, transition: top + 0.02,
-                             downswing: top + 0.07, impact: impact, followThrough: impact + 0.03, finish: impact + 0.65)
+    /// Simulated motion with known phase times for one fixture swing.
+    static func motion(_ index: Int, club: Club, back: Double, down: Double) -> SwingScenario.Result {
+        var scenario = SwingScenario(club: club, seed: UInt64(index))
+        scenario.shape.backswing = back
+        scenario.shape.downswing = down
+        scenario.startTime = 1_000 + Double(index) * 12
+        return scenario.generate()
     }
 
     static func swing(_ index: Int, session: UUID, date: Date, club: Club = .iron, back: Double, down: Double,
@@ -43,7 +47,7 @@ enum Fixtures {
             quality.append(StreamQuality(source: .phone, sampleRate: 100, completeness: 1, largestGap: 0.01))
         }
         return SwingRecord(sessionID: session, index: index, date: date, club: club,
-                           timeline: timeline(start: 10 + Double(index) * 12, back: back, down: down), metrics: metrics,
+                           timeline: motion(index, club: club, back: back, down: down).timeline, metrics: metrics,
                            quality: quality, confidence: 0.84, isSimulated: true, isPracticeSwing: index == 5)
     }
 
@@ -65,31 +69,6 @@ enum Fixtures {
                              swings: swings, sources: [.watch, .headphones, .phone], isSimulated: true, insights: [insight])
     }
 
-    /// A rough three-sensor motion for one swing.
-    static func capture(for swing: SwingRecord) -> MotionCapture {
-        let t = swing.timeline
-        func samples(rate: Double, amplitude: Double, axis: Vector3, rest: Quaternion, overshoot: Double) -> [MotionSample] {
-            func angle(_ time: Double) -> Double {
-                func ease(_ x: Double) -> Double { let c = min(1, max(0, x)); return c * c * (3 - 2 * c) }
-                if time < t.top { return -amplitude * ease((time - t.takeaway) / t.backswingDuration) }
-                if time < t.impact { let x = (time - t.top) / t.downswingDuration; return -amplitude * (1 - x * x) }
-                return amplitude * overshoot * (1 - pow(1 - min(1, (time - t.impact) / 0.6), 2))
-            }
-            return stride(from: t.address - 0.8, through: t.finish + 0.4, by: 1 / rate).map { time in
-                let q = Quaternion(angle: angle(time), axis: axis) * rest
-                let rate = (angle(time + 0.004) - angle(time - 0.004)) / 0.008
-                return MotionSample(timestamp: time, attitude: q, rotationRate: q.inverse.act(axis * rate),
-                                    userAcceleration: [0.1, 0, 0], gravity: q.inverse.act([0, 0, -1]))
-            }
-        }
-        let forearm = Quaternion(angle: -2.1, axis: [1, 0, 0]) * Quaternion(angle: .pi / 2, axis: [0, 0, 1])
-        return MotionCapture(streams: [
-            .watch: samples(rate: 100, amplitude: 3.1, axis: [0, 0.6, 0.8], rest: forearm, overshoot: 1),
-            .headphones: samples(rate: 25, amplitude: 0.17, axis: [0, 0, 1], rest: .identity, overshoot: 3),
-            .phone: samples(rate: 100, amplitude: 0.76, axis: [0, 0, 1], rest: .identity, overshoot: 1.6),
-        ])
-    }
-
     static func seed(_ store: any SessionStoring) async {
         guard ((try? await store.sessions()) ?? []).isEmpty else { return }
         for (day, count, club) in [(0, 9, Club.iron), (3, 14, .driver), (6, 11, .iron), (10, 8, .wedge), (15, 12, .iron)] {
@@ -97,7 +76,8 @@ enum Fixtures {
             try? await store.save(session)
             guard day == 0 else { continue }
             for (n, swing) in session.swings.enumerated() {
-                for (source, samples) in capture(for: swing).streams {
+                for (source, samples) in motion(swing.index, club: swing.club, back: swing.timeline.backswingDuration,
+                                                 down: swing.timeline.downswingDuration).capture.streams {
                     try? await store.appendRaw(MotionBatch(sessionID: session.id, source: source, sequence: n, samples: samples, isSimulated: true))
                 }
             }

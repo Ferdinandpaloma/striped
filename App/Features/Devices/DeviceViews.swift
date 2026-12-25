@@ -77,7 +77,7 @@ struct DevicesView: View {
 
     var body: some View {
         Page {
-            if controller.settings.useSimulatedSensors { SimulatedBanner() }
+            if controller.settings.useSimulatedSensors { SimulatedBanner(text: "Simulated sensors are on, so your real devices are not being read.") }
             VStack(spacing: 12) {
                 DeviceList()
                 Button {

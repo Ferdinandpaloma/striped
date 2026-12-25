@@ -4,13 +4,17 @@ import SwingSession
 import UIKit
 
 /// DEBUG launch arguments for driving screens from `simctl launch`.
-/// `-startTab <home|practice|history|settings>`, `-skipOnboarding`, `-simulated`, `-autoStart`,
+/// `-startTab <home|practice|history|settings>`, `-skipOnboarding`, `-simulated`, `-autoStart`, `-stopAfter <s>`,
 /// `-seedFixtures`, `-openLatestSwing`, `-openLatestSession`, `-openCompare`, `-openDevices`,
-/// `-progress`, `-scrollY <points>`.
+/// `-progress`, `-atTop`, `-scrollY <points>`.
 enum LaunchOptions {
     #if DEBUG
     private static let arguments = ProcessInfo.processInfo.arguments
     static func has(_ flag: String) -> Bool { arguments.contains(flag) }
+    private static func number(after flag: String) -> Double? {
+        guard let i = arguments.firstIndex(of: flag), arguments.indices.contains(i + 1) else { return nil }
+        return Double(arguments[i + 1])
+    }
     static var startTab: AppTab? {
         guard let i = arguments.firstIndex(of: "-startTab"), arguments.indices.contains(i + 1) else { return nil }
         return AppTab(rawValue: arguments[i + 1])
@@ -29,8 +33,11 @@ enum LaunchOptions {
             // Sources publish their first status asynchronously.
             try? await Task.sleep(for: .milliseconds(500))
             await controller.start(club: .iron)
+            if let seconds = number(after: "-stopAfter") {
+                Task { try? await Task.sleep(for: .seconds(seconds)); await controller.stop() }
+            }
         }
-        if let i = arguments.firstIndex(of: "-scrollY"), arguments.indices.contains(i + 1), let y = Double(arguments[i + 1]) {
+        if let y = number(after: "-scrollY") {
             Task {
                 try? await Task.sleep(for: .seconds(3))
                 @MainActor func find(_ view: UIView) -> UIScrollView? {
