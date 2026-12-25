@@ -18,6 +18,9 @@ struct OutboxLedger: Sendable {
         var maxRetryDelay: TimeInterval = 20
         /// Without any acknowledgement for this long, waiting batches move to a file transfer.
         var bundleDelay: TimeInterval = 120
+        /// The same once the iPhone refused a batch: it is reachable but wants the data as a file. The short wait
+        /// covers a session it is only just adopting, and avoids one tiny file per batch.
+        var refusalBundleDelay: TimeInterval = 15
     }
 
     let configuration: Configuration
@@ -27,6 +30,7 @@ struct OutboxLedger: Sendable {
     private var retryAfter = Date.distantPast
     private var retryDelay: TimeInterval
     private var lastAcknowledgement = Date.distantPast
+    private var wasRefused = false
 
     init(configuration: Configuration = .init()) {
         self.configuration = configuration
@@ -56,6 +60,7 @@ struct OutboxLedger: Sendable {
         inFlight[key] = nil
         waiting.removeAll { $0.key == key } // a reply can arrive after its timeout
         lastAcknowledgement = now
+        wasRefused = false
         retryAfter = .distantPast
         retryDelay = configuration.initialRetryDelay
     }
@@ -69,6 +74,12 @@ struct OutboxLedger: Sendable {
         retryDelay = min(configuration.maxRetryDelay, retryDelay * 2)
     }
 
+    /// The iPhone answered but did not accept the batch.
+    mutating func refuse(_ key: Key, at now: Date) {
+        wasRefused = true
+        fail(key, at: now)
+    }
+
     /// The link is back, so waiting out the backoff makes no sense.
     mutating func connectionRestored() {
         retryAfter = .distantPast
@@ -77,7 +88,8 @@ struct OutboxLedger: Sendable {
 
     func shouldBundle(at now: Date) -> Bool {
         guard let oldest = waiting.first?.since else { return false }
-        return now.timeIntervalSince(max(oldest, lastAcknowledgement)) > configuration.bundleDelay
+        let delay = wasRefused ? configuration.refusalBundleDelay : configuration.bundleDelay
+        return now.timeIntervalSince(max(oldest, lastAcknowledgement)) > delay
     }
 
     /// Removes a session's batches from live delivery, in order. In-flight ones are included because
@@ -201,7 +213,7 @@ actor Outbox {
                     continue
                 }
                 transport.send(Data([1]) + data) { [weak self] reply in
-                    Task { await self?.finished(key, delivered: reply == Self.acknowledgement) }
+                    Task { await self?.finished(key, reply: reply) }
                 }
             }
         }
@@ -212,12 +224,13 @@ actor Outbox {
         reportPending()
     }
 
-    private func finished(_ key: OutboxLedger.Key, delivered: Bool) {
-        if delivered {
+    private func finished(_ key: OutboxLedger.Key, reply: Data?) {
+        switch reply {
+        case Self.acknowledgement:
             ledger.acknowledge(key, at: Date())
             try? FileManager.default.removeItem(at: url(key))
-        } else {
-            ledger.fail(key, at: Date())
+        case nil: ledger.fail(key, at: Date())
+        default: ledger.refuse(key, at: Date())
         }
         pump()
     }
