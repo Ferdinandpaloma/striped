@@ -55,6 +55,7 @@ struct HomeView: View {
         if LaunchOptions.has("-openCompare"), session.swings.count > 1 {
             path.append(CompareLink(first: session.swings[session.swings.count - 1].link, second: session.swings[0].link))
         }
+        if LaunchOptions.has("-openCamera") { path.append(CameraLink()) }
         if LaunchOptions.has("-openDevices") { path.append(HomeRoute.devices) }
     }
     #endif

@@ -23,6 +23,7 @@ final class Router {
 struct SessionLink: Hashable, Identifiable { let id: UUID }
 struct SwingLink: Hashable { let sessionID: UUID; let swingID: UUID }
 struct CompareLink: Hashable { let first: SwingLink; let second: SwingLink }
+struct CameraLink: Hashable {}
 struct DeviceLink: Hashable { let source: SensorSource }
 
 extension SwingRecord {
@@ -35,6 +36,7 @@ extension View {
         navigationDestination(for: SessionLink.self) { SessionSummaryView(sessionID: $0.id) }
             .navigationDestination(for: SwingLink.self) { SwingAnalysisView(link: $0) }
             .navigationDestination(for: CompareLink.self) { CompareSwingsView(link: $0) }
+            .navigationDestination(for: CameraLink.self) { _ in CameraAnalysisView() }
             .navigationDestination(for: DeviceLink.self) { DeviceDetailView(source: $0.source) }
     }
 }

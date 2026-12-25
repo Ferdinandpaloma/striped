@@ -1,4 +1,5 @@
 import SwiftUI
+import SwingAudio
 import SwingSession
 import UIKit
 
@@ -6,6 +7,7 @@ struct RootView: View {
     @Environment(PracticeController.self) private var controller
     @Environment(SessionLibrary.self) private var library
     @Environment(Router.self) private var router
+    @Environment(Metronome.self) private var metronome
     @State private var isReady = false
 
     var body: some View {
@@ -35,6 +37,15 @@ struct RootView: View {
             if new == .recording, old == .starting { router.tab = .practice }
             if new == .idle, old == .stopping, let session = controller.session, session.endDate != nil {
                 router.finishedSession = SessionLink(id: session.id)
+            }
+        }
+        .sensoryFeedback(trigger: metronome.lastBeat) { _, beat in
+            guard controller.settings.metronome.hapticsEnabled else { return nil }
+            return switch beat {
+            case .takeaway: .impact(weight: .light)
+            case .top: .impact(weight: .medium)
+            case .impact: .impact(weight: .heavy)
+            case nil: nil
             }
         }
         .rootErrorAlert()

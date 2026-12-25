@@ -141,11 +141,11 @@ struct OnboardingView: View {
 
     private var permissions: some View {
         VStack(alignment: .leading, spacing: 20) {
-            SectionHeading("What Swingwright needs", detail: "iOS will ask about each of these when you continue.")
+            SectionHeading("What Swingwright needs", detail: "You’ll be asked about each of these when it’s first needed.")
             Card(spacing: 18) {
                 PermissionRow(symbol: "gyroscope", title: "Motion", text: "Reads movement from your iPhone and headphones to estimate hip turn and head rotation.")
-                PermissionRow(symbol: "heart", title: "Health", text: "Keeps your watch recording during practice. Swings are only saved as workouts if you turn that on.")
-                PermissionRow(symbol: "dot.radiowaves.left.and.right", title: "Bluetooth", text: "Finds optional arm sensors. Skip it if you don’t have any.")
+                PermissionRow(symbol: "heart", title: "Health", text: "Keeps your watch and iPhone recording during practice, even when locked. Swings are only saved as workouts if you turn that on.")
+                PermissionRow(symbol: "dot.radiowaves.left.and.right", title: "Bluetooth", text: "Only asked if you pair an optional arm sensor later.")
             }
             Text("You can say no to any of them. Swingwright works with the sensors you allow and tells you what’s missing.")
                 .font(.subheadline).foregroundStyle(Palette.inkSecondary)

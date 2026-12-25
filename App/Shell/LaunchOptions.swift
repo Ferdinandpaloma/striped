@@ -6,7 +6,7 @@ import UIKit
 /// DEBUG launch arguments for driving screens from `simctl launch`.
 /// `-startTab <home|practice|history|settings>`, `-skipOnboarding`, `-simulated`, `-autoStart`, `-stopAfter <s>`,
 /// `-seedFixtures`, `-openLatestSwing`, `-openLatestSession`, `-openCompare`, `-openDevices`,
-/// `-progress`, `-atTop`, `-scrollY <points>`.
+/// `-openCamera`, `-export`, `-progress`, `-atTop`, `-scrollY <points>`.
 enum LaunchOptions {
     #if DEBUG
     private static let arguments = ProcessInfo.processInfo.arguments

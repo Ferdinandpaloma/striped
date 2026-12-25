@@ -1,5 +1,6 @@
 import SwiftUI
 import SwingCore
+import SwingSensors
 import SwingSession
 import UIKit
 
@@ -72,7 +73,8 @@ struct DevicesView: View {
     @State private var isPreparing = false
 
     private var externals: [DeviceStatus] {
-        [.externalLeadArm, .externalTrailArm].compactMap { controller.devices[$0] }
+        [SensorSource.externalLeadArm, .externalTrailArm]
+            .filter { BluetoothIMUManager.shared.remembered[$0] != nil }.compactMap { controller.devices[$0] }
     }
 
     var body: some View {
@@ -89,17 +91,23 @@ struct DevicesView: View {
                 .buttonStyle(SecondaryButtonStyle())
                 .disabled(isPreparing || controller.isActive)
             }
-            if !externals.isEmpty {
-                VStack(alignment: .leading, spacing: 12) {
-                    SectionHeading("Arm sensors", detail: "Optional Bluetooth motion sensors.")
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeading("Arm sensors", detail: "Optional Bluetooth motion sensors.")
+                if !externals.isEmpty {
                     VStack(spacing: 0) {
                         ForEach(externals) { status in
                             NavigationLink(value: DeviceLink(source: status.source)) { DeviceRow(source: status.source, status: status) }
                                 .buttonStyle(.plain)
+                                .accessibilityHint("Shows details and calibration")
                         }
                     }
                     .background(Palette.card, in: .rect(cornerRadius: 14))
                 }
+                if controller.settings.useSimulatedSensors {
+                    Text("Turn off simulated sensors to use a paired arm sensor.").font(.subheadline).foregroundStyle(Palette.inkSecondary)
+                }
+                NavigationLink(externals.isEmpty ? "Pair an arm sensor" : "Manage paired sensors") { BluetoothPairingView() }
+                    .buttonStyle(SecondaryButtonStyle())
             }
         }
         .navigationTitle("Sensors")

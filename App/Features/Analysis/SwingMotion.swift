@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import simd
+import SwingAnalytics
 import SwingCore
 
 struct MotionPoint: Sendable, Hashable, Identifiable {
@@ -10,7 +11,7 @@ struct MotionPoint: Sendable, Hashable, Identifiable {
     var id: Double { time }
 }
 
-/// Hand direction seen face-on, estimated from forearm orientation. Unit circle around the shoulder.
+/// Estimated hand position seen face-on, in arm lengths from the shoulder.
 struct HandPoint: Sendable, Hashable {
     let time: Double
     let x: Double
@@ -55,8 +56,7 @@ struct SwingMotion: Sendable {
         if let arm {
             let samples = capture[arm]
             motion.wrist = reduce(samples.map { MotionPoint(time: $0.timestamp - zero, value: $0.rotationRateMagnitude * degrees) })
-            // Only the watch has a known mounting: its X axis runs along the forearm.
-            if arm == .watch { motion.hands = handPath(samples, zero: zero, settings: settings) }
+            motion.hands = handPath(samples, timeline: timeline, settings: settings)
         }
         let head = capture[.headphones]
         if let first = head.first {
@@ -82,20 +82,14 @@ struct SwingMotion: Sendable {
         }
     }
 
-    private static func handPath(_ samples: [MotionSample], zero: Double, settings: UserSettings) -> [HandPoint] {
-        guard let first = samples.first else { return [] }
-        let crownFacesHand = (settings.watchWrist == .left) == (settings.watchCrown == .right)
-        let towardHand = Vector3(crownFacesHand ? 1 : -1, 0, 0)
-        let address = first.attitude.act(towardHand)
-        let facing = Vector3(address.x, address.y, 0)
-        // Arms hanging straight down give no facing direction, so no honest picture either.
-        guard simd_length(facing) > 0.1 else { return [] }
-        // The golfer's left is the viewer's right.
-        let across = simd_normalize(simd_cross(Vector3(0, 0, 1), facing))
-        let stride = max(1, samples.count / maximumPoints)
-        return samples.enumerated().filter { $0.offset % stride == 0 }.map { _, sample in
-            let direction = sample.attitude.act(towardHand)
-            return HandPoint(time: sample.timestamp - zero, x: simd_dot(direction, across), y: direction.z)
+    private static func handPath(_ samples: [MotionSample], timeline: SwingTimeline, settings: UserSettings) -> [HandPoint] {
+        let path = estimatedHandPath(swing: timeline, samples: samples, settings: settings)
+        guard let reach = path.map({ simd_length($0.position) }).max(), reach > 0 else { return [] }
+        // The path moves along +X at impact, toward the target: the viewer's right for right-handers.
+        let step = max(1, path.count / maximumPoints)
+        return stride(from: 0, to: path.count, by: step).map { i in
+            HandPoint(time: path[i].timestamp - timeline.takeaway, x: settings.handedness.mirror * path[i].position.x / reach,
+                      y: path[i].position.z / reach)
         }
     }
 

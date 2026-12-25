@@ -1,6 +1,7 @@
 import SwiftUI
 import SwingAudio
 import SwingCore
+import SwingSensors
 import SwingSession
 
 struct PracticeView: View {
@@ -40,6 +41,17 @@ struct PracticeSetupView: View {
                 DeviceList()
             }
             MetronomeCard()
+            NavigationLink(value: CameraLink()) {
+                Card {
+                    Label("Camera mode", systemImage: "video").font(.cardHeading).foregroundStyle(Palette.ink)
+                    Text("Films your swing and estimates your body position in 2D. It needs your iPhone on a tripod, so it works separately from sensor sessions.")
+                        .font(.subheadline).foregroundStyle(Palette.inkSecondary)
+                    Text("Open camera mode").font(.headline).foregroundStyle(Palette.persimmon)
+                }
+                .multilineTextAlignment(.leading)
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
         }
     }
 }
@@ -201,10 +213,17 @@ private struct LiveHero: View {
 
 private struct SensorStrip: View {
     @Environment(PracticeController.self) private var controller
+    /// Arm sensors appear only when paired.
+    private var sources: [SensorSource] {
+        SensorSource.allCases.filter { source in
+            guard controller.devices[source] != nil else { return false }
+            return [.watch, .headphones, .phone].contains(source) || BluetoothIMUManager.shared.remembered[source] != nil
+        }
+    }
     var body: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
-                ForEach(SensorSource.allCases.filter { controller.devices[$0] != nil }) { source in
+                ForEach(sources) { source in
                     let status = controller.devices[source]
                     let state = status?.state ?? .disconnected
                     HStack(spacing: 8) {

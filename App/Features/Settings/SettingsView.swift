@@ -1,15 +1,17 @@
 import SwiftUI
 import SwingCore
+import SwingSensors
 import SwingSession
 
 struct SettingsView: View {
     private enum Route: Hashable { case targets, audio, metronome, sensors, export, privacy }
     @Environment(PracticeController.self) private var controller
     @State private var confirmsErase = false
+    @State private var path = LaunchOptions.has("-export") ? NavigationPath([Route.export]) : NavigationPath()
 
     var body: some View {
         @Bindable var controller = controller
-        NavigationStack {
+        NavigationStack(path: $path) {
             SettingsForm {
                 Section("You") {
                     Picker("Play", selection: Binding(get: { controller.settings.handedness }, set: {
@@ -64,8 +66,12 @@ struct SettingsView: View {
                 }
             }
             .confirmationDialog("Delete everything?", isPresented: $confirmsErase, titleVisibility: .visible) {
-                Button("Delete all data", role: .destructive) { Task { await controller.deleteAllData() } }
-            } message: { Text("This deletes every session, recording, calibration and setting on this iPhone. You can’t undo it.") }
+                Button("Delete all data", role: .destructive) {
+                    BluetoothIMUManager.shared.forget(arm: .externalLeadArm)
+                    BluetoothIMUManager.shared.forget(arm: .externalTrailArm)
+                    Task { await controller.deleteAllData() }
+                }
+            } message: { Text("This deletes every session, recording, calibration, sensor pairing and setting on this iPhone. You can’t undo it.") }
         }
     }
 }
@@ -208,6 +214,9 @@ struct ExportView: View {
             }
         }
         .navigationTitle("Export")
+        #if DEBUG
+        .task { if LaunchOptions.has("-export"), !library.sessions.isEmpty { prepare() } }
+        #endif
         .onChange(of: format) { stage = .idle }
         .onChange(of: scope) { stage = .idle }
     }
