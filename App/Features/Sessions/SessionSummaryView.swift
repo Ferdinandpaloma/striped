@@ -43,7 +43,7 @@ struct SessionSummaryView: View {
     }
 
     private func sensorLine(_ session: SessionRecord) -> String {
-        session.sources.isEmpty ? "No sensors sent data" : "Recorded with " + session.sources.map(\.displayName).formatted()
+        session.sources.isEmpty ? "No sensor details were saved" : "Recorded with " + session.sources.map(\.displayName).formatted()
     }
 
     private func totals(_ session: SessionRecord) -> some View {
@@ -51,7 +51,8 @@ struct SessionSummaryView: View {
         let wrist = session.swings.statistics(.peakWristAngularVelocity)
         return TileGrid {
             StatTile(label: "Swings", value: "\(session.countedSwings.count)", note: rehearsals > 0 ? "Plus \(rehearsals) practice" : nil)
-            StatTile(label: "Time", value: Format.clock(session.activeDuration))
+            StatTile(label: "Time", value: session.activeDuration > 0 ? Format.clock(session.activeDuration) : nil,
+                     note: session.activeDuration > 0 ? nil : "The session was interrupted")
             StatTile(label: "Average backswing", value: session.swings.statistics(.backswingDuration).map { Format.seconds($0.mean) })
             StatTile(label: "Average downswing", value: session.swings.statistics(.downswingDuration).map { Format.seconds($0.mean) }, note: "To estimated impact")
             StatTile(label: "Average hip turn", value: session.swings.statistics(.hipTurnBackswing).map { MetricKind.hipTurnBackswing.formatted($0.mean) },

@@ -30,7 +30,10 @@ struct HistoryView: View {
                 Section {
                     Picker("View", selection: $mode) { ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
                         .pickerStyle(.segmented)
-                        .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
+                }
+                .listRowBackground(Color.clear)
+                Section {
                     Picker("Dates", selection: $period) { ForEach(Period.allCases) { Text($0.rawValue).tag($0) } }
                     Picker("Club", selection: $club) {
                         Text("All clubs").tag(Club?.none)

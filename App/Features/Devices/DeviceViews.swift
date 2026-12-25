@@ -49,7 +49,7 @@ struct DeviceRow: View {
     private var telemetry: String? {
         guard let status else { return nil }
         var parts: [String] = []
-        if status.isSimulated { parts.append("Simulated") }
+        if status.isSimulated, status.name?.localizedCaseInsensitiveContains("simulated") != true { parts.append("Simulated") }
         if let rate = status.sampleRate { parts.append(String(format: "%.0f Hz", rate)) }
         if let battery = status.batteryLevel { parts.append("Battery " + Format.percent(battery * 100)) }
         return parts.isEmpty ? nil : parts.joined(separator: ", ")

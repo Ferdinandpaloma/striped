@@ -1,10 +1,12 @@
 import Foundation
 import SwingCore
 import SwingSession
+import UIKit
 
 /// DEBUG launch arguments for driving screens from `simctl launch`.
 /// `-startTab <home|practice|history|settings>`, `-skipOnboarding`, `-simulated`, `-autoStart`,
-/// `-seedFixtures`, `-openLatestSwing`, `-openLatestSession`.
+/// `-seedFixtures`, `-openLatestSwing`, `-openLatestSession`, `-openCompare`, `-openDevices`,
+/// `-progress`, `-scrollY <points>`.
 enum LaunchOptions {
     #if DEBUG
     private static let arguments = ProcessInfo.processInfo.arguments
@@ -27,6 +29,18 @@ enum LaunchOptions {
             // Sources publish their first status asynchronously.
             try? await Task.sleep(for: .milliseconds(500))
             await controller.start(club: .iron)
+        }
+        if let i = arguments.firstIndex(of: "-scrollY"), arguments.indices.contains(i + 1), let y = Double(arguments[i + 1]) {
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                @MainActor func find(_ view: UIView) -> UIScrollView? {
+                    if let scroll = view as? UIScrollView, scroll.contentSize.height > scroll.bounds.height { return scroll }
+                    for child in view.subviews.reversed() { if let found = find(child) { return found } }
+                    return nil
+                }
+                let windows = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }
+                windows.first.flatMap(find)?.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+            }
         }
         #endif
     }

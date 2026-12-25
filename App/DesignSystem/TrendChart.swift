@@ -58,6 +58,7 @@ struct TrendChart: View {
                 }
             }
             .chartYScale(domain: .automatic(includesZero: false))
+            .chartXScale(range: .plotDimension(padding: 8))
             .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) { _ in AxisValueLabel(format: .dateTime.month(.abbreviated).day()) } }
             .chartYAxis {
                 AxisMarks(values: .automatic(desiredCount: 4)) { _ in

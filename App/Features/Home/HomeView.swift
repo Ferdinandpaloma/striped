@@ -48,7 +48,7 @@ struct HomeView: View {
     #if DEBUG
     @State private var hasOpened = false
     private func openRequestedScreen() {
-        guard !hasOpened, let session = library.sessions.first else { return }
+        guard !hasOpened, let session = library.sessions.first(where: { !$0.swings.isEmpty }) else { return }
         hasOpened = true
         if LaunchOptions.has("-openLatestSession") { path.append(SessionLink(id: session.id)) }
         if LaunchOptions.has("-openLatestSwing"), let swing = session.swings.last { path.append(swing.link) }

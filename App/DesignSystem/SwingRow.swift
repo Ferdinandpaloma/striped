@@ -2,7 +2,8 @@ import SwiftUI
 import SwingCore
 import SwingSession
 
-/// One swing in a list: number, tempo drawn to scale, and edit actions.
+/// One swing in a list: number, tempo drawn to scale, and edit actions. Screens that list simulated swings
+/// carry the simulated banner.
 struct SwingRow: View {
     let swing: SwingRecord
     var showsClub = false
@@ -51,7 +52,6 @@ struct SwingRow: View {
         Text(swing.value(.tempoRatio).map(Format.ratio) ?? "No tempo").font(.headline).monospacedDigit().foregroundStyle(Palette.ink)
         if showsClub { Text(swing.club.displayName).font(.subheadline).foregroundStyle(Palette.inkSecondary) }
         if swing.isPracticeSwing { StatusChip(text: "Practice swing", symbol: "minus.circle") }
-        if swing.isSimulated { StatusChip(text: "Simulated", symbol: "waveform.path", tone: .caution) }
     }
 }
 

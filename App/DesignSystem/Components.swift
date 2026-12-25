@@ -55,6 +55,7 @@ struct StatTile: View {
     let label: String
     /// nil renders as unavailable, never as zero.
     let value: String?
+    var missing = "No data"
     var note: String?
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -63,7 +64,7 @@ struct StatTile: View {
                 Text(value).font(.figure).monospacedDigit().foregroundStyle(Palette.ink)
                     .contentTransition(.numericText())
             } else {
-                Text("No data").font(.headline).foregroundStyle(Palette.inkSecondary)
+                Text(missing).font(.headline).foregroundStyle(Palette.inkSecondary)
             }
             if let note { Text(note).font(.caption).foregroundStyle(Palette.inkSecondary) }
         }

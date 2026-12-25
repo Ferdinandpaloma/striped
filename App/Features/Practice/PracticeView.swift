@@ -95,7 +95,7 @@ struct LivePracticeView: View {
                         router.club = club
                         Task { await controller.changeClub(club) }
                     })) { ForEach(Club.allCases) { Text($0.displayName).tag($0) } }
-                } label: { Label(controller.session?.club.displayName ?? "Club", systemImage: "chevron.up.chevron.down").labelStyle(.titleAndIcon) }
+                } label: { Text(controller.session?.club.displayName ?? "Club") }
                     .accessibilityLabel("Club, \(controller.session?.club.displayName ?? "")")
             }
         }
@@ -143,7 +143,7 @@ private struct LiveHero: View {
             }
             .font(.headline).foregroundStyle(Palette.onSlateSecondary)
 
-            Text(tempo.map(Format.ratio) ?? "– : 1")
+            Text(tempo.map(Format.ratio) ?? (swing == nil ? "Ready" : "No tempo"))
                 .font(.system(size: min(tempoSize, 170), weight: .bold).width(.condensed)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.4)
                 .foregroundStyle(Palette.onSlate)
@@ -240,7 +240,8 @@ private struct LiveMetrics: View {
         TileGrid {
             ForEach(Self.kinds) { kind in
                 let metric = swing?.metric(kind)
-                StatTile(label: kind.displayName, value: metric.map { kind.formatted($0.value) }, note: note(kind, metric))
+                StatTile(label: kind.displayName, value: metric.map { kind.formatted($0.value) },
+                         missing: swing == nil ? "–" : "No data", note: note(kind, metric))
             }
         }
     }
