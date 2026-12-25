@@ -1,0 +1,424 @@
+import Foundation
+import Observation
+import SwingCore
+import SwingSimulation
+import WatchKit
+
+/// Connects sensors, workout, link and UI. Decisions live in `SessionMachine` and the other pure types.
+@MainActor @Observable
+final class WatchController {
+    static let shared = WatchController()
+
+    private(set) var phase: SessionMachine.Phase = .idle
+    private(set) var config: WatchSessionConfig?
+    private(set) var tally = SwingTally()
+    private(set) var timer = ActiveTimer()
+    private(set) var isPhoneReachable = false
+    private(set) var pendingCount = 0
+    private(set) var sampleRate: Double?
+    /// True when nothing keeps the app alive with the wrist down.
+    private(set) var recordsOnlyWhileAwake = false
+    private(set) var isSimulatedSession = false
+    /// User-presentable; cleared by the UI.
+    var alertMessage: String?
+    var club: Club { didSet { if club != oldValue { savePreferredClub() } } }
+    var useSimulation = false
+
+    let isMotionAvailable: Bool
+    let isSimulationAvailable: Bool
+    var canStart: Bool { phase == .idle && (isMotionAvailable || (useSimulation && isSimulationAvailable)) }
+
+    @ObservationIgnored private var machine = SessionMachine()
+    @ObservationIgnored private var preferences: WatchPreferences
+    @ObservationIgnored private var commands = CommandQueue()
+    @ObservationIgnored private let recorder = MotionRecorder()
+    @ObservationIgnored private let workout = WorkoutService()
+    @ObservationIgnored private let engine = RecordingEngine()
+    @ObservationIgnored private let link: PhoneLink
+    @ObservationIgnored private let outbox: Outbox
+    @ObservationIgnored private let pendingUpdates: AsyncStream<Int>
+    @ObservationIgnored private var simulated: (any MotionSource)?
+    @ObservationIgnored private var consumer: Task<Void, Never>?
+    @ObservationIgnored private var heartbeat: Task<Void, Never>?
+    @ObservationIgnored private var remoteLaunchTimeout: Task<Void, Never>?
+    @ObservationIgnored private var effectChain: Task<Void, Never>?
+    @ObservationIgnored private var isLaunched = false
+    @ObservationIgnored private let stateFile: URL
+
+    private static let preferencesKey = "watchPreferences"
+    private static let clockKey = "motionClockIsContinuous"
+
+    private init() {
+        let defaults = UserDefaults.standard
+        let preferences = defaults.data(forKey: Self.preferencesKey)
+            .flatMap { try? JSONDecoder().decode(WatchPreferences.self, from: $0) } ?? WatchPreferences()
+        self.preferences = preferences
+        club = preferences.lastClub
+        isMotionAvailable = recorder.isAvailable
+        isSimulationAvailable = SimulatedSensors.makeSources().contains { $0.source == .watch }
+
+        let link = PhoneLink(clock: defaults.bool(forKey: Self.clockKey) ? .continuous : .uptime)
+        self.link = link
+        let support = URL.applicationSupportDirectory
+        try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        stateFile = support.appending(path: "active-session.json")
+        let (updates, continuation) = AsyncStream<Int>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        pendingUpdates = updates
+        outbox = Outbox(directory: support.appending(path: "Outbox", directoryHint: .isDirectory),
+                        transport: link) { continuation.yield($0) }
+    }
+
+    // MARK: Launch
+
+    func launch() {
+        guard !isLaunched else { return }
+        isLaunched = true
+        WKInterfaceDevice.current().isBatteryMonitoringEnabled = true
+        workout.onLost = { [weak self] in self?.workoutLost() }
+        workout.onPauseToggleRequest = { [weak self] in self?.togglePause() }
+        observe()
+        link.activate()
+        Task {
+            // Crash recovery is announced shortly after launch; give it precedence over cleanup.
+            try? await Task.sleep(for: .seconds(3))
+            if phase == .idle { clearState() }
+            await outbox.recoverLeftovers(excluding: machine.config?.sessionID)
+        }
+    }
+
+    private func observe() {
+        Task { [weak self, events = link.events] in for await event in events { self?.handle(event) } }
+        Task { [weak self, events = engine.events] in for await event in events { self?.handle(event) } }
+        Task { [weak self, pendingUpdates] in for await count in pendingUpdates { self?.pendingCount = count } }
+    }
+
+    func requestPermissions() async {
+        guard isMotionAvailable else { return }
+        await workout.requestPermission()
+    }
+
+    /// The iPhone opened this app through HealthKit. The workout keeps the app running until the start command arrives.
+    func launchedByPhone() {
+        launch()
+        guard phase == .idle, isMotionAvailable else { return }
+        remoteLaunchTimeout?.cancel()
+        remoteLaunchTimeout = Task {
+            _ = await workout.start(at: Date())
+            sendStatus()
+            try? await Task.sleep(for: .seconds(SessionPolicy.remoteLaunchGrace))
+            guard !Task.isCancelled, phase == .idle else { return }
+            await workout.end(save: false)
+        }
+    }
+
+    /// Continues a session after the app was terminated while its workout was running.
+    func recoverSession() {
+        launch()
+        let stored = (try? Data(contentsOf: stateFile)).flatMap { try? JSONDecoder().decode(ActiveSessionState.self, from: $0) }
+        Task {
+            guard await workout.recover() else { return }
+            guard let stored, phase == .idle else {
+                if phase == .idle { await workout.end(save: false) }
+                return
+            }
+            timer = ActiveTimer(accumulated: stored.activeDuration)
+            tally = SwingTally(count: stored.swingCount)
+            isSimulatedSession = false
+            dispatch(.recovered(stored.config, stored.isLocalOrigin ? .local : .remote, paused: stored.isPaused))
+            do { try await outbox.open(stored.config) } catch { alertMessage = error.localizedDescription }
+            await outbox.resume(stored.config.sessionID)
+            await engine.begin(stored.config, firstSequence: stored.reservedSequence, outbox: outbox)
+            startHeartbeat()
+            if phase == .recording {
+                timer.run(at: Date())
+                startSensors()
+            }
+        }
+    }
+
+    // MARK: User actions
+
+    func start() {
+        guard canStart else { return }
+        if MotionRecorder.isDenied, !useSimulation {
+            alertMessage = "Motion access is off. Turn it on in Settings › Privacy & Security › Motion & Fitness."
+            return
+        }
+        dispatch(.start(preferences.makeConfig(club: club, date: Date()), .local))
+    }
+
+    func stop() { dispatch(.stop(nil, .local)) }
+
+    func togglePause() {
+        dispatch(phase == .paused ? .resume(nil, .local) : .pause(nil, .local))
+    }
+
+    // MARK: Events
+
+    private func handle(_ event: LinkEvent) {
+        switch event {
+        case .activated:
+            sendStatus()
+        case .reachability(let reachable):
+            isPhoneReachable = reachable
+            guard reachable else { return }
+            for command in commands.drain() { send(command) }
+            sendStatus()
+            Task { await outbox.connectionRestored() }
+        case .context(let config):
+            adopt(config)
+        case .transferFinished(let name, let succeeded):
+            Task { await outbox.transferFinished(fileName: name, succeeded: succeeded) }
+        case .message(let message):
+            switch message {
+            case .start(let config):
+                guard isMotionAvailable else { sendStatus(); return }
+                adopt(config)
+                dispatch(.start(config, .remote))
+            case .pause(let id): dispatch(.pause(id, .remote))
+            case .resume(let id): dispatch(.resume(id, .remote))
+            case .stop(let id): dispatch(.stop(id, .remote))
+            case .swing(let summary):
+                guard !isSimulatedSession, phase != .idle else { return }
+                let isNews = tally.received(summary, isCaughtUp: pendingCount <= 2, at: Date())
+                if isNews { playSwingHaptic(onTarget: summary.isOnTarget) }
+            case .status, .clockPing, .clockPong: break
+            }
+        }
+    }
+
+    private func handle(_ event: EngineEvent) {
+        switch event {
+        case .swing(let swing):
+            guard phase == .recording, let config else { return }
+            let tempo = swing.timeline.tempoRatio
+            let onTarget = tempo.map(config.isOnTarget)
+            if tally.detectedLocally(tempo: tempo, isOnTarget: onTarget, at: Date()) { playSwingHaptic(onTarget: onTarget) }
+        case .rate(let rate):
+            sampleRate = rate
+        case .clock(let clock):
+            guard !isSimulatedSession else { return }
+            link.setClock(clock)
+            UserDefaults.standard.set(clock == .continuous, forKey: Self.clockKey)
+        case .storageFailed(let message):
+            alertMessage = "Motion could not be saved on this watch. \(message)"
+        }
+    }
+
+    private func dispatch(_ event: SessionMachine.Event) {
+        let effects = machine.handle(event)
+        phase = machine.phase
+        config = machine.config ?? config
+        guard !effects.isEmpty else { return }
+        // Effects run strictly in order, even while a slow one (permission prompt, delivery) is in progress.
+        let previous = effectChain
+        effectChain = Task {
+            await previous?.value
+            for effect in effects { await run(effect) }
+        }
+    }
+
+    private func run(_ effect: SessionMachine.Effect) async {
+        switch effect {
+        case .begin(let config): await begin(config)
+        case .pauseRecording: await pauseRecording()
+        case .resumeRecording: resumeRecording()
+        case .finish: await finish()
+        case .send(let message):
+            // Do not announce a session whose sensors failed to start.
+            if case .start(let config) = message, machine.config?.sessionID != config.sessionID { return }
+            if !isSimulatedSession { send(message) }
+        case .sendStatus: sendStatus()
+        }
+    }
+
+    // MARK: Recording
+
+    private func begin(_ config: WatchSessionConfig) async {
+        remoteLaunchTimeout?.cancel()
+        remoteLaunchTimeout = nil
+        // The iPhone always wants real motion.
+        isSimulatedSession = useSimulation && isSimulationAvailable && machine.origin == .local
+        club = config.club
+        tally = SwingTally()
+        timer = ActiveTimer()
+        sampleRate = nil
+        recordsOnlyWhileAwake = false
+        if isSimulatedSession {
+            await engine.begin(config, firstSequence: 0, outbox: nil)
+            guard await startSimulation(config) else {
+                alertMessage = "Simulated motion could not start."
+                dispatch(.didFail)
+                return
+            }
+        } else {
+            await workout.requestPermission()
+            recordsOnlyWhileAwake = !(await workout.start(at: Date()))
+            do { try await outbox.open(config) } catch {
+                alertMessage = "This watch cannot store the recording. \(error.localizedDescription)"
+                await workout.end(save: false)
+                dispatch(.didFail)
+                return
+            }
+            await engine.begin(config, firstSequence: 0, outbox: outbox)
+            startSensors()
+        }
+        timer.run(at: Date())
+        startHeartbeat()
+        play(.start)
+        dispatch(.didStart)
+        await saveState()
+    }
+
+    private func startSensors() {
+        let stream = recorder.start(hasActiveWorkout: workout.isActive)
+        consumer = Task { [engine] in for await delivery in stream { await engine.ingest(delivery) } }
+    }
+
+    private func startSimulation(_ config: WatchSessionConfig) async -> Bool {
+        guard let source = SimulatedSensors.makeSources().first(where: { $0.source == .watch }) else { return false }
+        let stream = source.batches()
+        do { try await source.start(config) } catch { return false }
+        simulated = source
+        consumer = Task { [engine] in
+            for await batch in stream {
+                guard !Task.isCancelled else { return }
+                await engine.ingest(batch.samples)
+            }
+        }
+        return true
+    }
+
+    private func pauseRecording() async {
+        timer.pause(at: Date())
+        if let simulated {
+            await simulated.pause()
+        } else {
+            recorder.stop()
+            await consumer?.value // the stream ends with stop(); let it drain
+            workout.pause()
+        }
+        await engine.flush()
+        sampleRate = nil
+        play(.click)
+        await saveState()
+    }
+
+    private func resumeRecording() {
+        timer.run(at: Date())
+        if let simulated {
+            Task { await simulated.resume() }
+        } else {
+            workout.resume()
+            startSensors()
+        }
+        play(.click)
+        Task { await saveState() }
+    }
+
+    private func finish() async {
+        heartbeat?.cancel()
+        heartbeat = nil
+        timer.pause(at: Date())
+        if let simulated {
+            await simulated.stop()
+            consumer?.cancel()
+            self.simulated = nil
+        } else {
+            recorder.stop()
+            await consumer?.value
+        }
+        consumer = nil
+        await engine.end()
+        if !isSimulatedSession, let config = machine.config {
+            let duration = timer.elapsed(at: Date())
+            // The workout is still running here, which keeps the app awake for the last deliveries.
+            await outbox.close(config.sessionID, keepUndelivered: SessionPolicy.keepsUndelivered(
+                origin: machine.origin, activeDuration: duration, swings: tally.count))
+            await workout.end(save: SessionPolicy.savesWorkout(config, activeDuration: duration))
+        }
+        clearState()
+        sampleRate = nil
+        recordsOnlyWhileAwake = false
+        play(.stop)
+        dispatch(.didStop)
+    }
+
+    private func workoutLost() {
+        guard phase == .recording || phase == .paused || phase == .starting else { return }
+        recordsOnlyWhileAwake = true
+        recorder.switchToFallback()
+    }
+
+    private func startHeartbeat() {
+        heartbeat?.cancel()
+        heartbeat = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(10))
+                guard !Task.isCancelled, let self else { return }
+                await self.saveState()
+                self.sendStatus()
+                let lastActivity = max(self.tally.lastSwing ?? .distantPast, self.timer.runningSince ?? .distantPast)
+                if self.phase == .recording, Date().timeIntervalSince(lastActivity) > SessionPolicy.autoStopInterval {
+                    self.dispatch(.stop(nil, .local))
+                }
+            }
+        }
+    }
+
+    // MARK: Persistence
+
+    private func saveState() async {
+        guard !isSimulatedSession, let config = machine.config else { return }
+        // Batches written after this point still get unique numbers after a crash.
+        let state = ActiveSessionState(config: config, isLocalOrigin: machine.origin == .local,
+                                       reservedSequence: await engine.nextSequence + 200, isPaused: phase == .paused,
+                                       activeDuration: timer.elapsed(at: Date()), swingCount: tally.count)
+        guard phase == .recording || phase == .paused else { return }
+        try? JSONEncoder().encode(state).write(to: stateFile, options: .atomic)
+    }
+
+    private func clearState() { try? FileManager.default.removeItem(at: stateFile) }
+
+    private func adopt(_ config: WatchSessionConfig) {
+        preferences.adopt(config)
+        if phase == .idle { club = config.club }
+        savePreferences()
+    }
+
+    private func savePreferredClub() {
+        preferences.lastClub = club
+        savePreferences()
+    }
+
+    private func savePreferences() {
+        UserDefaults.standard.set(try? JSONEncoder().encode(preferences), forKey: Self.preferencesKey)
+    }
+
+    // MARK: Link
+
+    private func send(_ message: LinkMessage) {
+        link.send(message) { [weak self] in
+            Task { @MainActor in self?.commands.add(message) }
+        }
+    }
+
+    private func sendStatus() {
+        // A simulated session is private to the watch.
+        let isIdle = isSimulatedSession || machine.linkPhase == .idle
+        let battery = WKInterfaceDevice.current().batteryLevel
+        link.send(.status(WatchStatus(
+            phase: isIdle ? .idle : machine.linkPhase, sessionID: isIdle ? nil : machine.config?.sessionID,
+            sampleRate: sampleRate ?? 0, batteryLevel: battery >= 0 ? Double(battery) : nil,
+            pendingBatches: pendingCount)))
+    }
+
+    // MARK: Haptics
+
+    private func playSwingHaptic(onTarget: Bool?) { play(onTarget == false ? .directionDown : .success) }
+
+    private func play(_ haptic: WKHapticType) {
+        guard config?.hapticsEnabled ?? true else { return }
+        WKInterfaceDevice.current().play(haptic)
+    }
+}
