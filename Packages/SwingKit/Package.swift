@@ -23,6 +23,9 @@ let package = Package(
         .target(name: "SwingAudio", dependencies: ["SwingCore"]),
         .target(name: "SwingCamera", dependencies: ["SwingCore"]),
         .target(name: "SwingSession", dependencies: ["SwingCore"]),
+        // Symlink to Watch/Logic: compiled into the watch app, and here only so it can be tested on a Mac.
+        .target(name: "WatchLogic", dependencies: ["SwingCore"]),
+        .testTarget(name: "WatchLogicTests", dependencies: ["WatchLogic"]),
         .testTarget(name: "SwingCoreTests", dependencies: ["SwingCore"]),
         .testTarget(name: "SwingAnalyticsTests", dependencies: ["SwingAnalytics", "SwingSimulation"]),
         .testTarget(name: "SwingSimulationTests", dependencies: ["SwingSimulation"]),

@@ -25,6 +25,7 @@ enum StoreSchemaV1: VersionedSchema {
         var isSimulated: Bool
         var insights: Data
         var notes: String
+        var removedImpacts: [Double] = []
         @Relationship(deleteRule: .cascade, inverse: \StoredSwing.session) var swings: [StoredSwing] = []
 
         init(id: UUID, startDate: Date) {
