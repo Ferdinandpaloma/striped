@@ -23,8 +23,6 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
         static let recordSave: TimeInterval = 15
         /// Lets stragglers of a finished session arrive together.
         static let drainDelay: TimeInterval = 3
-        /// Shorter local sessions are calibrations or false starts; their stragglers are dropped.
-        static let backfillMinimum: TimeInterval = 10
         static let clockStep: TimeInterval = 0.1
         /// Batches from the watch may still be in flight when a session stops.
         static let finalBatchWait: TimeInterval = 1
@@ -49,8 +47,6 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
     private var clock = ClockSynchronizer()
     private var clockWallOffset = wallClockOffset()
     private var processor: WatchStreamProcessor?
-    private var startedAt: TimeInterval = 0
-    private var startedOnWatch = false
     private var adoption: Adoption?
     private var records: [UUID: WatchLinkRecord] = [:]
     private var watchStatus: WatchStatus?
@@ -154,7 +150,6 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
         let now = uptime()
         checkClock()
         processor = WatchStreamProcessor(link: WatchLinkRecord(config: config, clock: clock, phoneWallOffset: wallClockOffset()))
-        startedAt = now
         lastSave = now
         watchStatus = nil
         if let held = adoption {
@@ -168,8 +163,7 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
         burstRemaining = Limits.pingBurst
         startTicking()
         updateStatus()
-        startedOnWatch = coordinator.isConfirmed
-        return startedOnWatch
+        return coordinator.isConfirmed
     }
 
     private var watchIsFinished: Bool {
@@ -180,8 +174,7 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
         guard var ending = processor else { return }
         let now = uptime()
         emit(ending.flush(now: now), config: ending.link.config)
-        var record = ending.link
-        record.discardsLateData = !startedOnWatch && now - startedAt < Limits.backfillMinimum
+        let record = ending.link
         records[record.config.sessionID] = record
         store.save(records)
         processor = nil

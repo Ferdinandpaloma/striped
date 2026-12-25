@@ -412,7 +412,8 @@ public final class PracticeController {
         do {
             await device.prepare()
             let stream = device.batches()
-            try await device.start(WatchSessionConfig(sessionID: UUID(), startDate: Date(), club: .iron, settings: settings))
+            try await device.start(WatchSessionConfig(sessionID: UUID(), startDate: Date(), club: .iron, settings: settings,
+                                                      isCalibration: true))
             let collector = Task {
                 var samples: [MotionSample] = []
                 for await batch in stream {

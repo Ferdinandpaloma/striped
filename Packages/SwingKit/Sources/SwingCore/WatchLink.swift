@@ -11,8 +11,10 @@ public struct WatchSessionConfig: Codable, Sendable, Hashable {
     public var targets: SwingTargets
     public var hapticsEnabled: Bool
     public var saveWorkout: Bool
+    /// A few seconds of stillness: no swing counting, haptics, workout record or later backfill.
+    public var isCalibration: Bool
 
-    public init(sessionID: UUID, startDate: Date, club: Club, settings: UserSettings) {
+    public init(sessionID: UUID, startDate: Date, club: Club, settings: UserSettings, isCalibration: Bool = false) {
         self.sessionID = sessionID
         self.startDate = startDate
         self.club = club
@@ -22,7 +24,8 @@ public struct WatchSessionConfig: Codable, Sendable, Hashable {
         detectionSensitivity = settings.detectionSensitivity
         targets = settings.targets(for: club)
         hapticsEnabled = settings.audio.hapticsEnabled
-        saveWorkout = settings.saveWorkouts
+        saveWorkout = settings.saveWorkouts && !isCalibration
+        self.isCalibration = isCalibration
     }
 }
 

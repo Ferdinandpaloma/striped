@@ -87,8 +87,7 @@ struct WatchLinkRecord: Codable, Sendable, Hashable {
     /// iPhone wall clock minus monotonic time during the session.
     var phoneWallOffset: TimeInterval
     var coverage = TimeCoverage()
-    /// Set for sessions too short to be worth backfilling, such as calibration.
-    var discardsLateData = false
+    var discardsLateData: Bool { config.isCalibration }
 
     /// The tighter of measured synchronization and wall-clock alignment.
     func offset(at time: TimeInterval, wallClockOffset: TimeInterval?, arrival: TimeInterval? = nil) -> ClockOffset {
