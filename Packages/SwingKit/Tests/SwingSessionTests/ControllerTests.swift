@@ -142,7 +142,9 @@ import SwingStore
         let stream = try #require(rig.controller.diagnostics[.watch])
         #expect(stream.sampleCount > 0 && stream.missingSamples == 0 && stream.outOfOrderSamples == 0)
         await rig.controller.setLabel(" 7 iron ", swing: rig.controller.swings[0])
+        let sent = rig.watch.summaries.count
         await rig.controller.flagMissedSwing()
+        #expect(rig.watch.summaries.count == sent + 1 && rig.watch.summaries.last?.count == 1)
         await rig.controller.stop()
         let record = try #require(rig.controller.session)
         #expect(record.swings[0].label == "7 iron")

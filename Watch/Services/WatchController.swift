@@ -51,6 +51,8 @@ final class WatchController {
     @ObservationIgnored private var simulated: (any MotionSource)?
     /// Latest start, pause or resume.
     @ObservationIgnored private var phaseChanged = Date()
+    /// Latest swing result or reminder from the iPhone, which also means that practice goes on.
+    @ObservationIgnored private var lastWord = Date.distantPast
     @ObservationIgnored private var isDraining = false
     @ObservationIgnored private var consumer: Task<Void, Never>?
     @ObservationIgnored private var heartbeat: Task<Void, Never>?
@@ -222,6 +224,7 @@ final class WatchController {
             case .club(let id, let club): dispatch(.changeClub(id, club))
             case .swing(let summary):
                 guard !isSimulatedSession, !isCalibrating, phase != .idle else { return }
+                lastWord = Date()
                 let isNews = tally.received(summary, isCaughtUp: pendingCount <= 2, at: Date())
                 if isNews { playSwingHaptic(onTarget: summary.isOnTarget) }
             case .status, .clockPing, .clockPong: break
@@ -430,7 +433,7 @@ final class WatchController {
                 await self.saveState()
                 // The iPhone takes a paused status as "everything is delivered".
                 if !self.isDraining { self.sendStatus() }
-                let lastActivity = max(self.tally.lastSwing ?? .distantPast, self.phaseChanged)
+                let lastActivity = max(self.tally.lastSwing ?? .distantPast, self.phaseChanged, self.lastWord)
                 if SessionPolicy.shouldStop(self.phase, lastActivity: lastActivity, now: Date()) {
                     self.dispatch(.stop(nil, .local))
                 }

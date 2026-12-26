@@ -56,9 +56,12 @@ public enum MotionCodec {
         let base = data.startIndex
         guard offset + 8 <= data.count,
               data[(base + offset)..<(base + offset + 4)] == magic else { throw corrupt }
-        let headerLength = Int(read(UInt32.self, data, offset + 4))
+        // Compared before converting: a damaged length does not fit in Int on a 32-bit Apple Watch.
+        let storedLength = read(UInt32.self, data, offset + 4)
+        guard storedLength <= 65_536 else { throw corrupt }
+        let headerLength = Int(storedLength)
         let headerStart = offset + 8
-        guard headerLength <= 65_536, headerStart + headerLength <= data.count else { throw corrupt }
+        guard headerStart + headerLength <= data.count else { throw corrupt }
         let header = try JSONDecoder().decode(
             Header.self, from: data.subdata(in: (base + headerStart)..<(base + headerStart + headerLength)))
         var p = headerStart + headerLength

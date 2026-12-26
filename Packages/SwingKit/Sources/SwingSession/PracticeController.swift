@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OSLog
 import SwingCore
 
 /// Owns the practice lifecycle and is the single object the UI observes for devices and live data.
@@ -137,6 +138,7 @@ public final class PracticeController {
         guard state == .idle, settings.useSimulatedSensors != enabled else { return }
         settings.useSimulatedSensors = enabled
         observeSources()
+        Task { await refreshGoal() } // simulated sessions have their own progress
     }
 
     private func observeSources() {
@@ -642,6 +644,9 @@ public final class PracticeController {
         let time = monitor.streams.values.compactMap(\.lastSampleTime).max() ?? uptime()
         lastActivity = uptime()
         await edit(id) { $0.events = Self.trimmed(($0.events ?? []) + [DetectionEvent(time: time, source: nil, kind: .flaggedMissed)]) }
+        // Tells the watch that practice goes on; its own time limit cannot see swings that nothing detected.
+        let latest = swings.last.map(summary(for:)) ?? SwingSummary(count: 0, tempoRatio: nil, isOnTarget: nil, goal: goalProgress)
+        for case let remote as any RemoteSessionProviding in activeSources { await remote.send(latest) }
     }
 
     public func setLabel(_ label: String?, swing: SwingRecord) async {
@@ -834,7 +839,12 @@ public final class PracticeController {
     private var hasLoadedSettings = false
     private var settingsTask: Task<Void, Never>?
 
-    private func report(_ error: any Error) { errorMessage = error.localizedDescription }
+    private static let logger = Logger(subsystem: "com.ferdinandpaloma.swingwright", category: "Practice")
+
+    private func report(_ error: any Error) {
+        Self.logger.error("\(error.localizedDescription, privacy: .public)")
+        errorMessage = error.localizedDescription
+    }
 
     private func reportOnce(_ error: any Error) {
         if !isActive || reportedErrors.insert(error.localizedDescription).inserted { report(error) }
