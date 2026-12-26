@@ -12,6 +12,11 @@ public actor SwingStore: SessionStoring {
     private var openDatabase: SessionDatabase?
     private var recordings: RawRecordings
 
+    /// Separate per store, so clearing one never removes another's files.
+    private var exports: URL {
+        (isTemporary ? directory : FileManager.default.temporaryDirectory)
+            .appending(path: "SwingwrightExports", directoryHint: .isDirectory)
+    }
     private var settingsURL: URL { directory.appending(path: "settings.json") }
     private var calibrationsURL: URL { directory.appending(path: "calibrations.json") }
 
@@ -101,7 +106,7 @@ public actor SwingStore: SessionStoring {
             for file in try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) where file.pathExtension == "json" {
                 try manager.removeItem(at: file)
             }
-            if manager.fileExists(atPath: Exporter.folder.path) { try manager.removeItem(at: Exporter.folder) }
+            if manager.fileExists(atPath: exports.path) { try manager.removeItem(at: exports) }
         } catch { throw Self.failure("Not all data could be deleted.", error) }
     }
 
@@ -120,7 +125,7 @@ public actor SwingStore: SessionStoring {
         let wanted = Set(sessionIDs)
         let chosen = Array(try await sessions().filter { wanted.contains($0.id) }.reversed())
         guard !chosen.isEmpty else { throw SwingError.storage("There are no saved sessions to export.") }
-        do { return try Exporter.write(chosen, format: format, raw: recordings.capture) }
+        do { return try Exporter.write(chosen, format: format, folder: exports, raw: recordings.capture) }
         catch { throw Self.failure("The export could not be created.", error) }
     }
 

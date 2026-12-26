@@ -13,7 +13,11 @@
 4. Up to 1 s of watch motion can be lost at pause/stop when `CMBatchedSensorManager` is in use; drain the last batch.
 5. Reduce phone-only chip errors (synthetic: 26/32 found, 5 false) or turn off phone-only chip detection as is done for putting.
 6. Test the camera mode on a device; compare its angles with a reference.
-7. UI tests for the main flow, and an accessibility pass at the largest text sizes.
+7. Move the metronome off `AVAudioEngine`, or start it off the main thread, for the reason given in PROGRESS.md.
+8. Accessibility pass: VoiceOver on every screen, largest text sizes.
+9. Load only the needed part of a raw recording for swing charts.
+10. Save sensors and duration periodically, so a session killed before its first swing keeps them.
+11. Show one decimal for small angles, which now round to 0°.
 
 ## Later
 - Vendor adapters for specific Bluetooth IMUs, once their services are documented and hardware is available

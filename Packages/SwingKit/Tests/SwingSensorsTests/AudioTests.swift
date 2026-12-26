@@ -1,3 +1,4 @@
+import AVFAudio
 import Foundation
 import Testing
 @testable import SwingAudio
@@ -100,6 +101,12 @@ import SwingCore
             #expect(audio[beat..<(beat + 480)].contains { abs($0) > 0.2 })
         }
         #expect(audio.allSatisfy { abs($0) <= 1 })
+    }
+
+    @Test func chimeFileOpensWithTheRightLength() throws {
+        let samples = ToneSynth.render(ToneSynth.chime, duration: ToneSynth.chimeDuration, sampleRate: 44_100)
+        let player = try AVAudioPlayer(data: ToneSynth.wav(samples, sampleRate: 44_100))
+        #expect(abs(player.duration - ToneSynth.chimeDuration) < 0.001 && player.numberOfChannels == 1)
     }
 
     @Test func chimeIsAudibleAndDoesNotClip() {

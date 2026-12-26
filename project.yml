@@ -96,8 +96,19 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension: { NSExtensionPointIdentifier: com.apple.widgetkit-extension }
+  SwingwrightUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [{ path: UITests, type: syncedFolder }]
+    dependencies: [{ target: Swingwright }]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ferdinandpaloma.swingwright.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"
 schemes:
   Swingwright:
     build: { targets: { Swingwright: all } }
+    test: { targets: [SwingwrightUITests] }
   SwingwrightWatch:
     build: { targets: { SwingwrightWatch: all } }

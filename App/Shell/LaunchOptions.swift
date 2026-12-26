@@ -5,7 +5,7 @@ import UIKit
 
 /// DEBUG launch arguments for driving screens from `simctl launch`.
 /// `-startTab <home|practice|history|settings>`, `-skipOnboarding`, `-simulated`, `-autoStart`, `-stopAfter <s>`,
-/// `-seedFixtures`, `-openLatestSwing`, `-openLatestSession`, `-openCompare`, `-openDevices`,
+/// `-resetData`, `-seedFixtures`, `-openLatestSwing`, `-openLatestSession`, `-openCompare`, `-openDevices`,
 /// `-openCamera`, `-export`, `-progress`, `-atTop`, `-scrollY <points>`.
 enum LaunchOptions {
     #if DEBUG
@@ -26,6 +26,7 @@ enum LaunchOptions {
 
     @MainActor static func apply(to controller: PracticeController) async {
         #if DEBUG
+        if has("-resetData") { await controller.deleteAllData() }
         if has("-skipOnboarding") { controller.settings.hasCompletedOnboarding = true }
         if has("-simulated") { controller.setSimulated(true) }
         if has("-seedFixtures") { await Fixtures.seed(controller.store) }

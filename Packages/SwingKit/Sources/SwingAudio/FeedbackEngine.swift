@@ -4,21 +4,16 @@ import SwingCore
 
 /// Chime and spoken results after each swing. A new swing cuts off whatever is still being said.
 ///
-/// The engine runs only while a cue is audible; it never plays silence to stay alive in the background.
+/// Nothing plays between cues; it never plays silence to stay alive in the background.
 @MainActor
 public final class FeedbackEngine: FeedbackDelivering {
     private struct Cue { var phrase: String?; var volume: Float }
 
-    private static let sampleRate = 44_100.0
-    private let engine = AVAudioEngine()
-    private let player = AVAudioPlayerNode()
+    private let chime = ChimePlayer()
     private let synthesizer = AVSpeechSynthesizer()
     private let speechDelegate = SpeechDelegate()
-    private var chime: AVAudioPCMBuffer?
-    private var isConnected = false
     /// Identifies the newest cue; callbacks from older ones are ignored.
     private var generation = 0
-    private var chimingCue: Cue?
     private var currentUtterance: ObjectIdentifier?
     private var observer: AudioEventObserver?
 
@@ -28,10 +23,10 @@ public final class FeedbackEngine: FeedbackDelivering {
             guard let self, id == currentUtterance else { return }
             finish()
         }
-        observer = AudioEventObserver(engine: engine) { [weak self] in self?.handle($0) }
+        observer = AudioEventObserver { [weak self] in self?.handle($0) }
     }
 
-    public func sessionStarted(settings: UserSettings) { prepareChime() }
+    public func sessionStarted(settings: UserSettings) { Task { await chime.prepare() } }
 
     /// The last result finishes playing.
     public func sessionStopped() {}
@@ -48,42 +43,15 @@ public final class FeedbackEngine: FeedbackDelivering {
             do { try await AudioSessionCoordinator.shared.activate(.feedback) } catch { return } // e.g. during a call
             guard current == generation else { return }
             let cue = Cue(phrase: phrase, volume: volume)
-            if !playsChime || !playChime(cue, generation: current) { speak(cue) }
+            if playsChime, await chime.play(volume: volume) {
+                try? await Task.sleep(for: .seconds(ToneSynth.chimeDuration))
+            }
+            guard current == generation else { return }
+            speak(cue)
         }
     }
 
     // MARK: Playback
-
-    private func prepareChime() {
-        guard chime == nil else { return }
-        chime = ToneSynth.buffer(ToneSynth.render(ToneSynth.chime, duration: ToneSynth.chimeDuration, sampleRate: Self.sampleRate),
-                                 sampleRate: Self.sampleRate)
-    }
-
-    private func playChime(_ cue: Cue, generation: Int) -> Bool {
-        prepareChime()
-        guard let chime else { return false }
-        if !isConnected {
-            engine.attach(player)
-            engine.connect(player, to: engine.mainMixerNode, format: chime.format)
-            isConnected = true
-        }
-        do { try engine.start() } catch { return false }
-        chimingCue = cue
-        player.volume = cue.volume
-        player.scheduleBuffer(chime, at: nil, options: [], completionCallbackType: .dataPlayedBack) { @Sendable [weak self] _ in
-            Task { @MainActor in self?.chimeEnded(generation) }
-        }
-        player.play()
-        return true
-    }
-
-    private func chimeEnded(_ ended: Int) {
-        guard ended == generation, let cue = chimingCue else { return }
-        chimingCue = nil
-        engine.stop()
-        speak(cue)
-    }
 
     private func speak(_ cue: Cue) {
         guard let phrase = cue.phrase else { return finish() }
@@ -97,10 +65,8 @@ public final class FeedbackEngine: FeedbackDelivering {
     }
 
     private func silence() {
-        chimingCue = nil
         currentUtterance = nil
-        player.stop()
-        engine.stop()
+        Task { await chime.stop() }
         if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
     }
 
@@ -120,15 +86,12 @@ public final class FeedbackEngine: FeedbackDelivering {
             silence()
             generation += 1
             finish()
-        case .interruptionEnded:
+        case .interruptionEnded, .outputChanged:
             break
-        case .outputChanged:
-            // The chime was cut off by the route change; continue with speech on the new route.
-            if chimingCue != nil { chimeEnded(generation) }
         case .servicesReset:
             silence()
             generation += 1
-            if isConnected { engine.reset() }
+            Task { await chime.reset() }
         }
     }
 }

@@ -59,7 +59,8 @@ final class AudioEventObserver {
     enum Event: Sendable { case interruptionBegan, interruptionEnded(shouldResume: Bool), outputChanged, servicesReset }
     private var tokens: [any NSObjectProtocol] = []
 
-    init(engine: AVAudioEngine, handler: @escaping @MainActor @Sendable (Event) -> Void) {
+    /// `engine` nil for players that follow route changes by themselves.
+    init(engine: AVAudioEngine? = nil, handler: @escaping @MainActor @Sendable (Event) -> Void) {
         func observe(_ name: Notification.Name, object: Any? = nil, _ event: @escaping @Sendable (Notification) -> Event?) {
             tokens.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: nil) { note in
                 guard let event = event(note) else { return }
@@ -68,7 +69,7 @@ final class AudioEventObserver {
             })
         }
         // Posted when a route change alters the hardware format; the engine has already stopped.
-        observe(.AVAudioEngineConfigurationChange, object: engine) { _ in .outputChanged }
+        if let engine { observe(.AVAudioEngineConfigurationChange, object: engine) { _ in .outputChanged } }
         #if os(iOS)
         observe(AVAudioSession.mediaServicesWereResetNotification) { _ in .servicesReset }
         observe(AVAudioSession.interruptionNotification) { note in

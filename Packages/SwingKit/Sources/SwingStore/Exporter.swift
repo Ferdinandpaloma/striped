@@ -2,9 +2,7 @@ import Foundation
 import SwingCore
 
 enum Exporter {
-    static let folder = FileManager.default.temporaryDirectory.appending(path: "SwingwrightExports", directoryHint: .isDirectory)
-
-    static func write(_ sessions: [SessionRecord], format: ExportFormat, raw: @escaping (UUID) throws -> MotionCapture) throws -> URL {
+    static func write(_ sessions: [SessionRecord], format: ExportFormat, folder: URL, raw: @escaping (UUID) throws -> MotionCapture) throws -> URL {
         let manager = FileManager.default
         try manager.createDirectory(at: folder, withIntermediateDirectories: true)
         for old in (try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey])) ?? [] {

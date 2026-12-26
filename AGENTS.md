@@ -32,7 +32,9 @@ cd Packages/SwingKit && swift test [--filter SwingAnalyticsTests]
 xcodegen generate                                                  # only after editing project.yml
 xcodebuild -project Swingwright.xcodeproj -scheme Swingwright -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DD build
 ```
-`App/` and `Watch/` are synchronized folders: new files need no project change.
+UI tests: `caffeinate -i xcodebuild test -project Swingwright.xcodeproj -scheme Swingwright -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build/DD`. Debug launch arguments are listed in `App/Shell/LaunchOptions.swift`; the watch app takes `-simulatedSession`.
+
+`App/`, `Watch/`, `Widgets/`, `Shared/` and `UITests/` are synchronized folders: new files need no project change.
 
 ## Git
 Work on `develop`; `main` receives verified milestones. Atomic conventional commits, never force-push. Agents commit only on their own worktree branch; the lead merges into `develop` and pushes.

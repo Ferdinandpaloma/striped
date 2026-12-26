@@ -36,6 +36,19 @@ enum ToneSynth {
         }
     }
 
+    /// 16-bit mono WAV file contents.
+    static func wav(_ samples: [Float], sampleRate: Int) -> Data {
+        var data = Data()
+        func append<T: FixedWidthInteger>(_ value: T) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
+        let size = samples.count * 2
+        data.append(contentsOf: "RIFF".utf8); append(UInt32(36 + size)); data.append(contentsOf: "WAVEfmt ".utf8)
+        append(UInt32(16)); append(UInt16(1)); append(UInt16(1))
+        append(UInt32(sampleRate)); append(UInt32(sampleRate * 2)); append(UInt16(2)); append(UInt16(16))
+        data.append(contentsOf: "data".utf8); append(UInt32(size))
+        for sample in samples { append(Int16((min(1, max(-1, sample)) * 32_767).rounded())) }
+        return data
+    }
+
     static func buffer(_ samples: [Float], sampleRate: Double) -> AVAudioPCMBuffer? {
         guard !samples.isEmpty, let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1),
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
