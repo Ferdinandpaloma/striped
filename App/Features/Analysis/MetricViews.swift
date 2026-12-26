@@ -1,17 +1,33 @@
 import SwiftUI
 import SwingCore
 
-/// One metric with its origin and confidence. Tapping explains it.
+/// One metric with its origin, confidence and place in the golfer's usual range. Tapping explains it.
 struct MetricRow: View {
     let metric: Metric
+    var usual: UsualRange?
+    let scope: ProgressScope
     @State private var isExpanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Button { withAnimation(.easeOut(duration: 0.2)) { isExpanded.toggle() } } label: {
+        VStack(alignment: .leading, spacing: 0) {
+            summary
+            if isExpanded {
+                NavigationLink("See this over time", value: MeasurementLink(kind: metric.kind, scope: scope)).font(.headline).frame(minHeight: 44)
+            }
+        }
+    }
+
+    private var summary: some View {
+        Button { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { isExpanded.toggle() } } label: {
             VStack(alignment: .leading, spacing: 6) {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline) { name; Spacer(minLength: 12); value }
                     VStack(alignment: .leading, spacing: 2) { name; value }
+                }
+                if let usual {
+                    UsualBand(usual: usual, value: metric.value)
+                    Text(comparison(usual)).font(.caption).foregroundStyle(Palette.inkSecondary)
                 }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 10) { badges }
@@ -33,6 +49,11 @@ struct MetricRow: View {
         .accessibilityHint(isExpanded ? "Hides the explanation" : "Explains this number")
     }
 
+    private func comparison(_ usual: UsualRange) -> String {
+        let place = metric.value < usual.range.lowerBound ? "Below" : metric.value > usual.range.upperBound ? "Above" : "Inside"
+        return "\(place) your usual \(usual.rangeText)"
+    }
+
     private var name: some View { Text(metric.kind.displayName).foregroundStyle(Palette.ink) }
     private var value: some View { Text(metric.kind.formatted(metric.value)).font(.figure).monospacedDigit().foregroundStyle(Palette.ink) }
     @ViewBuilder private var badges: some View {
@@ -44,16 +65,17 @@ struct MetricRow: View {
 struct MetricGroupCard: View {
     let group: MetricGroup
     let swing: SwingRecord
+    var usual: [MetricKind: UsualRange] = [:]
 
     var body: some View {
-        let metrics = MetricKind.allCases.filter { $0.group == group }.compactMap(swing.metric)
+        let metrics = MetricKind.displayOrder.filter { $0.group == group }.compactMap(swing.metric)
         Card {
             Text(group.title).font(.cardHeading).accessibilityAddTraits(.isHeader)
             if metrics.isEmpty {
                 Label(group.missingExplanation(for: swing), systemImage: "sensor").font(.subheadline).foregroundStyle(Palette.inkSecondary)
             } else {
                 ForEach(metrics) { metric in
-                    MetricRow(metric: metric)
+                    MetricRow(metric: metric, usual: usual[metric.kind], scope: .club(swing.club))
                     if metric.id != metrics.last?.id { Divider().overlay(Palette.line) }
                 }
             }

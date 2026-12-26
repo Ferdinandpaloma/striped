@@ -85,10 +85,11 @@ struct UsualBandLegend: View {
 
 struct UsualRow: View {
     let usual: UsualRange
+    var title: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(usual.kind.displayName).font(.subheadline).foregroundStyle(Palette.inkSecondary)
+            Text(title ?? usual.kind.displayName).font(.subheadline).foregroundStyle(Palette.inkSecondary)
             ViewThatFits(in: .horizontal) {
                 HStack { average; Spacer(minLength: 8); trend }
                 VStack(alignment: .leading, spacing: 6) { average; trend }
@@ -142,7 +143,7 @@ struct ProgressSections: View {
                 Section { UsualBandLegend() }.listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8))
             }
             ForEach(MetricGroup.allCases) { group in
-                let ranges = usual.filter { $0.kind.group == group }
+                let ranges = MetricKind.displayOrder.filter { $0.group == group }.compactMap { kind in usual.first { $0.kind == kind } }
                 if !ranges.isEmpty {
                     Section(heading: group.title) {
                         ForEach(ranges) { range in
@@ -159,7 +160,7 @@ struct ProgressSections: View {
 
     @ViewBuilder private func learning(_ scoped: [SessionRecord], known: Set<MetricKind>) -> some View {
         let swings = scoped.flatMap(\.swings)
-        let kinds = MetricKind.allCases.filter { !known.contains($0) && swings.statistics($0) != nil }
+        let kinds = MetricKind.displayOrder.filter { !known.contains($0) && swings.statistics($0) != nil }
         if !kinds.isEmpty {
             Section(heading: known.isEmpty ? "Averages so far" : "Needs more sessions") {
                 ForEach(kinds) { kind in
@@ -250,13 +251,12 @@ struct MeasurementView: View {
         let club = pickedClub ?? (clubs.contains(router.club) ? router.club : clubs.first)
         Page {
             VStack(alignment: .leading, spacing: 6) {
-                Text(link.scope.title).font(.subheadline).foregroundStyle(Palette.inkSecondary)
                 Text(link.kind.displayName).font(.figureLarge).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
                 Text(link.kind.explanation).foregroundStyle(Palette.inkSecondary)
             }
             if let usual {
                 Card(spacing: 12) {
-                    UsualRow(usual: usual)
+                    UsualRow(usual: usual, title: "Your average")
                     UsualBandLegend()
                     Text("Usually \(usual.rangeText), from \(usual.sessionCount) \(usual.sessionCount == 1 ? "session" : "sessions").").foregroundStyle(Palette.ink)
                     if let trend = usual.trend { Text(trend.explanation).font(.subheadline).foregroundStyle(Palette.inkSecondary) }
@@ -293,7 +293,7 @@ struct MeasurementView: View {
                 }
             }
         }
-        .navigationTitle(link.kind.displayName)
+        .navigationTitle(link.scope.title)
         .navigationBarTitleDisplayMode(.inline)
     }
 }

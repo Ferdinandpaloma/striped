@@ -49,7 +49,7 @@ struct DrillList: View {
     }
 }
 
-private struct DrillRow: View {
+struct DrillRow: View {
     let drill: Drill
     @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {

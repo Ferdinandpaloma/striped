@@ -8,6 +8,8 @@ struct MotionPoint: Sendable, Hashable, Identifiable {
     /// Seconds from takeaway.
     let time: Double
     let value: Double
+    /// Changes after a gap in the recording, so lines are not drawn across missing data.
+    var run = 0
     var id: Double { time }
 }
 
@@ -37,6 +39,10 @@ struct SwingMotion: Sendable {
     func relative(_ phase: SwingPhase) -> Double { timeline[phase] - timeline.takeaway }
 
     static let maximumPoints = 160
+    /// Longer than the slowest sensor's normal spacing (headphones, 25 Hz) with a few readings lost.
+    static let largestJoinedGap = 0.15
+    /// Half-width drawn around estimated impact. A drawing choice that matches the wording on screen, not a measured error.
+    static let impactBlur = 0.03
     private static let degrees = 180 / Double.pi
 
     /// Nonisolated, so parsing and reduction never run on the main actor.
@@ -93,21 +99,33 @@ struct SwingMotion: Sendable {
         }
     }
 
-    /// Keeps each bucket's extremes so peaks survive downsampling.
+    /// Keeps each bucket's extremes so peaks survive downsampling, and starts a new run after every gap.
     static func reduce(_ points: [MotionPoint]) -> [MotionPoint] {
-        guard points.count > maximumPoints else { return points }
+        var runs: [[MotionPoint]] = []
+        for var point in points {
+            if let last = runs.last?.last, point.time - last.time <= largestJoinedGap {
+                point.run = last.run
+                runs[runs.count - 1].append(point)
+            } else {
+                point.run = runs.count
+                runs.append([point])
+            }
+        }
+        guard points.count > maximumPoints else { return runs.flatMap { $0 } }
         let size = Int((Double(points.count) / Double(maximumPoints / 2)).rounded(.up))
-        return stride(from: 0, to: points.count, by: size).flatMap { start -> [MotionPoint] in
-            let bucket = points[start..<min(start + size, points.count)]
-            guard let low = bucket.min(by: { $0.value < $1.value }), let high = bucket.max(by: { $0.value < $1.value }) else { return [] }
-            if low.time == high.time { return [low] }
-            return low.time < high.time ? [low, high] : [high, low]
+        return runs.flatMap { run in
+            stride(from: 0, to: run.count, by: size).flatMap { start -> [MotionPoint] in
+                let bucket = run[start..<min(start + size, run.count)]
+                guard let low = bucket.min(by: { $0.value < $1.value }), let high = bucket.max(by: { $0.value < $1.value }) else { return [] }
+                if low.time == high.time { return [low] }
+                return low.time < high.time ? [low, high] : [high, low]
+            }
         }
     }
 }
 
 extension [MotionPoint] {
-    /// Linear interpolation; nil outside the recorded range.
+    /// Linear interpolation; nil outside the recorded range and inside gaps.
     func value(at time: Double) -> Double? {
         guard let first, let last, time >= first.time - 0.05, time <= last.time + 0.05 else { return nil }
         var low = 0, high = count - 1
@@ -115,6 +133,7 @@ extension [MotionPoint] {
         guard low > 0 else { return self[0].value }
         let a = self[low - 1], b = self[low]
         guard b.time > a.time else { return b.value }
+        guard a.run == b.run else { return nil }
         return a.value + (b.value - a.value) * Swift.min(1, Swift.max(0, (time - a.time) / (b.time - a.time)))
     }
     func peak(in range: ClosedRange<Double>) -> Double? { filter { range.contains($0.time) }.map(\.value).max() }

@@ -6,7 +6,7 @@ import UIKit
 /// DEBUG launch arguments for driving screens from `simctl launch`.
 /// `-startTab <home|practice|history|settings>`, `-skipOnboarding`, `-simulated`, `-autoStart`, `-stopAfter <s>`,
 /// `-resetData`, `-seedFixtures`, `-openLatestSwing`, `-openLatestSession`, `-openCompare`, `-openDevices`,
-/// `-openCamera`, `-openGoal`, `-openDrills`, `-openDrill`, `-openMeasurement`, `-export`, `-progress`, `-atTop`, `-scrollY <points>`,
+/// `-openCamera`, `-openGoal`, `-openDrills`, `-openDrill`, `-openMeasurement`, `-table`, `-export`, `-progress`, `-atTop`, `-scrollY <points>`,
 /// `-goal <kind>`, `-seedPutts` and `-seedTwoClubs` (change the latest fixture session), `-sampleCoach`.
 enum LaunchOptions {
     #if DEBUG

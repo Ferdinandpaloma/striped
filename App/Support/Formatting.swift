@@ -99,6 +99,9 @@ extension MetricGroup {
 }
 
 extension MetricKind {
+    /// Tempo leads every list.
+    static let displayOrder = [tempoRatio] + allCases.filter { $0 != .tempoRatio }
+
     var explanation: String {
         switch self {
         case .backswingDuration: "Time from takeaway to the top."

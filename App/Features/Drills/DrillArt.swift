@@ -58,7 +58,7 @@ struct DrillArt: View {
             for (step, name) in ["1", "2", "3"].enumerated() {
                 pen.number(name, at: pen.point(centre, 62, 140 + Double(step) * 50), Palette.backswing)
             }
-            pen.number("1", at: CGPoint(x: 116, y: 98), Palette.downswing)
+            pen.number("1", at: CGPoint(x: 134, y: 100), Palette.downswing)
         case .takeaway:
             pen.golfer()
             pen.line([CGPoint(x: 20, y: 112), CGPoint(x: 180, y: 112)], Palette.neutralMark, width: 2)

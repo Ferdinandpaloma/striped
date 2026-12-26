@@ -62,6 +62,7 @@ struct HistoryView: View {
                     ProgressSections(sessions: finished, scope: scope)
                 }
             }
+            .listSectionSpacing(14)
             .scrollContentBackground(.hidden)
             .background(Palette.canvas.ignoresSafeArea())
             .navigationTitle("History")
