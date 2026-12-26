@@ -39,11 +39,13 @@ enum Fixtures {
         var quality = [StreamQuality(source: .watch, sampleRate: 100, completeness: 0.99, largestGap: 0.012, clockUncertainty: 0.006)]
         if withHead {
             metrics.append(Metric(kind: .headStability, value: 84 - wobble * 4, provenance: .calculated, confidence: 0.7, sources: [.headphones]))
+            metrics.append(Metric(kind: .headPeakRotationAtImpact, value: 9 + wobble * 2.5, provenance: .calculated, confidence: 0.7, sources: [.headphones]))
             metrics.append(Metric(kind: .headYawRange, value: 11 + wobble * 2, provenance: .calculated, confidence: 0.7, sources: [.headphones]))
             quality.append(StreamQuality(source: .headphones, sampleRate: 25, completeness: 0.96, largestGap: 0.08))
         }
         if withHips {
             metrics.append(Metric(kind: .hipTurnBackswing, value: 43 + wobble, provenance: .estimated, confidence: 0.6, sources: [.phone]))
+            metrics.append(Metric(kind: .hipTurnAtImpact, value: 31 + wobble * 3, provenance: .estimated, confidence: 0.5, sources: [.phone]))
             metrics.append(Metric(kind: .hipToWristLag, value: 72 + wobble * 6, provenance: .estimated, confidence: 0.5, sources: [.watch, .phone]))
             quality.append(StreamQuality(source: .phone, sampleRate: 100, completeness: 1, largestGap: 0.01))
         }

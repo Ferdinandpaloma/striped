@@ -212,7 +212,7 @@ private struct LiveHero: View {
             .font(.headline).foregroundStyle(Palette.onSlateSecondary)
 
             Text(tempo.map(Format.ratio) ?? (swing == nil ? "Ready" : "No tempo"))
-                .font(.system(size: min(tempoSize, verticalSize == .compact ? 90 : 170), weight: .bold).width(.condensed)).monospacedDigit()
+                .font(.system(size: min(tempoSize, verticalSize == .compact ? 90 : 170), weight: .semibold, design: .serif)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.4)
                 .foregroundStyle(Palette.onSlate)
                 .contentTransition(.numericText())
@@ -350,14 +350,14 @@ struct PocketModeView: View {
             Color.black.ignoresSafeArea()
             VStack(spacing: 14) {
                 Spacer()
-                Text("\(controller.swings.count)").font(.system(size: 96, weight: .bold).width(.condensed)).monospacedDigit()
+                Text("\(controller.swings.count)").font(.system(size: 96, weight: .semibold, design: .serif)).monospacedDigit()
                 Text(controller.swings.count == 1 ? "swing" : "swings").font(.title3)
                 if controller.state == .paused { Label("Paused", systemImage: "pause.fill") }
                 if let error = controller.errorMessage { Text(error).font(.subheadline).multilineTextAlignment(.center) }
                 Spacer()
                 Label(isHolding ? "Keep holding" : "Hold to unlock", systemImage: "lock.open")
                     .font(.headline).padding(.horizontal, 24).frame(minHeight: 60)
-                    .background(.white.opacity(isHolding ? 0.3 : 0.12), in: .rect(cornerRadius: 14))
+                    .background(.white.opacity(isHolding ? 0.3 : 0.12), in: .rect(cornerRadius: 20))
                     .gesture(LongPressGesture(minimumDuration: 1.2).updating($isHolding) { value, state, _ in state = value }
                         .onEnded { _ in dismiss() })
                     .accessibilityAddTraits(.isButton)

@@ -22,7 +22,7 @@ struct DeviceList: View {
                 }
             }
         }
-        .background(Palette.card, in: .rect(cornerRadius: 14))
+        .background(Palette.card, in: .rect(cornerRadius: 20))
     }
 }
 
@@ -144,7 +144,7 @@ struct DevicesView: View {
                                 .accessibilityHint("Shows details and calibration")
                         }
                     }
-                    .background(Palette.card, in: .rect(cornerRadius: 14))
+                    .background(Palette.card, in: .rect(cornerRadius: 20))
                 }
                 if controller.settings.useSimulatedSensors {
                     Text("Turn off simulated sensors to use a paired arm sensor.").font(.subheadline).foregroundStyle(Palette.inkSecondary)

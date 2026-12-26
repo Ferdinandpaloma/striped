@@ -58,6 +58,30 @@ struct HandTraceView: View {
     }
 }
 
+/// Several swings on one scale, so that a wandering path shows as a wide band.
+struct HandPathsView: View {
+    let traces: [HandTrace]
+
+    var body: some View {
+        if traces.count == 1 { HandTraceView(trace: traces[0]) } else {
+            Canvas { context, size in
+                let bounds = traces.dropFirst().reduce(traces.first?.bounds ?? .zero) { $0.union($1.bounds) }
+                let scale = min((size.width - 24) / max(bounds.width, 0.01), (size.height - 24) / max(bounds.height, 0.01))
+                func place(_ p: CGPoint) -> CGPoint {
+                    CGPoint(x: size.width / 2 + (p.x - bounds.midX) * scale, y: size.height / 2 - (p.y - bounds.midY) * scale)
+                }
+                let pen = Pen(context: context)
+                for trace in traces { pen.line(trace.back.map(place), Palette.backswing.opacity(0.45), width: 2.5) }
+                for trace in traces { pen.line(trace.down.map(place), Palette.downswing.opacity(0.6), width: 2.5) }
+                for trace in traces { if let impact = trace.down.last { pen.dot(place(impact), 3.5, Palette.ink) } }
+            }
+            .accessibilityElement()
+            .accessibilityLabel("Estimated hand paths of \(traces.count) swings, blue going back and orange coming down")
+            .accessibilityAddTraits(.isImage)
+        }
+    }
+}
+
 /// How far a stroke goes through compared with back, drawn either side of the ball.
 struct StrokeBalanceView: View {
     let balance: Metric

@@ -17,7 +17,8 @@ final class AccessibilityTests: XCTestCase {
         try audit([
             ("Progress", "Your usual range", ["-startTab", "history", "-progress"]),
             ("Sensors", "Arm sensors", ["-openDevices"]),
-            ("Session", "Averages", ["-openLatestSession"]),
+            ("Session", "Tempo by swing", ["-openLatestSession"]),
+            ("Session chapters", "Hips from above", ["-openLatestSession", "-scrollY", "1700"]),
             ("Swing", "Phases", ["-openLatestSwing"]),
         ])
     }

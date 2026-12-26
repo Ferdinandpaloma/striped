@@ -52,7 +52,7 @@ struct SwingTable: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .background(Palette.card)
-        .clipShape(.rect(cornerRadius: 14))
+        .clipShape(.rect(cornerRadius: 20))
     }
 
     private func column(_ kind: MetricKind) -> some View {

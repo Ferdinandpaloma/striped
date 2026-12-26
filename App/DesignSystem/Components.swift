@@ -8,7 +8,7 @@ struct Card<Content: View>: View {
         VStack(alignment: .leading, spacing: spacing) { content }
             .padding(Spacing.card)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Palette.card, in: .rect(cornerRadius: 14))
+            .background(Palette.card, in: .rect(cornerRadius: 20))
     }
 }
 
@@ -70,7 +70,7 @@ struct StatTile: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Palette.card, in: .rect(cornerRadius: 14))
+        .background(Palette.card, in: .rect(cornerRadius: 20))
         .accessibilityElement(children: .combine)
     }
 }

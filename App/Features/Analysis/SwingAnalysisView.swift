@@ -100,7 +100,7 @@ struct SwingAnalysisView: View {
         return VStack(alignment: .leading, spacing: 12) {
             Text("\(swing.club.displayName), \(swing.date.formatted(date: .abbreviated, time: .shortened))").foregroundStyle(Palette.inkSecondary)
             Text(tempo.map { Format.ratio($0.value) } ?? "No tempo")
-                .font(.system(.largeTitle, weight: .bold).width(.condensed)).scaleEffect(1.5, anchor: .leading).padding(.vertical, 8)
+                .font(.system(.largeTitle, design: .serif, weight: .semibold)).scaleEffect(1.5, anchor: .leading).padding(.vertical, 8)
                 .monospacedDigit().foregroundStyle(Palette.ink)
                 .accessibilityLabel(tempo.map { "Tempo \(Format.spokenRatio($0.value))" } ?? "No tempo")
             ViewThatFits(in: .horizontal) {

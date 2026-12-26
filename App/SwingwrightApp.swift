@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 #if DEBUG
 import SwingAnalytics
 import SwingAudio
@@ -10,6 +11,11 @@ import SwingStore
 @main
 struct SwingwrightApp: App {
     @State private var launch = Launch()
+
+    init() {
+        let base = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .largeTitle).addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: UIFont.Weight.semibold]])
+        UINavigationBar.appearance().largeTitleTextAttributes = [.font: UIFont(descriptor: base.withDesign(.serif) ?? base, size: 0), .foregroundColor: UIColor(Palette.ink)]
+    }
 
     var body: some Scene {
         WindowGroup {

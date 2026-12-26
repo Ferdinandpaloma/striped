@@ -213,7 +213,7 @@ struct GoalView: View {
             }
             .multilineTextAlignment(.leading)
             .padding(16)
-            .background(Palette.card, in: .rect(cornerRadius: 14))
+            .background(Palette.card, in: .rect(cornerRadius: 20))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

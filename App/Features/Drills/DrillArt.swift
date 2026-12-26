@@ -134,7 +134,7 @@ struct Pen {
         context.fill(path, with: .color(color))
     }
     func number(_ text: String, at center: CGPoint, _ color: Color) {
-        context.draw(Text(text).font(.system(size: 18, weight: .bold).width(.condensed)).foregroundStyle(color), at: center)
+        context.draw(Text(text).font(.system(size: 17, weight: .bold, design: .serif)).foregroundStyle(color), at: center)
     }
     func roundedRect(_ rect: CGRect, _ radius: Double, fill: Color? = nil, stroke: Color? = nil, width: Double = 3) {
         let path = Path(roundedRect: rect, cornerRadius: radius)

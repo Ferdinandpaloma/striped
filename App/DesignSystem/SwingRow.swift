@@ -64,7 +64,7 @@ struct SwingList: View {
             }
         }
         .padding(.vertical, 4)
-        .background(Palette.card, in: .rect(cornerRadius: 14))
+        .background(Palette.card, in: .rect(cornerRadius: 20))
     }
 }
 

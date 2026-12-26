@@ -61,7 +61,7 @@ private struct LastSessionView: View {
     @ViewBuilder private var circular: some View {
         let figure = VStack(spacing: 0) {
             Image(systemName: "figure.golf").font(.caption2)
-            Text(tempo ?? "–").font(.headline.width(.condensed)).minimumScaleFactor(0.6).lineLimit(1)
+            Text(tempo ?? "–").font(.system(.headline, design: .serif)).minimumScaleFactor(0.6).lineLimit(1)
         }
         Group {
             if let goal = snapshot.goal {
@@ -133,7 +133,7 @@ private struct LastSessionView: View {
 
     private func heading(_ session: WidgetSnapshot.Session) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(session.clubName).font(.headline.width(.condensed)).foregroundStyle(Palette.ink)
+            Text(session.clubName).font(.system(.headline, design: .serif)).foregroundStyle(Palette.ink)
             Text(session.date, format: .dateTime.weekday().day().month()).font(.caption).foregroundStyle(Palette.inkSecondary)
         }
         .lineLimit(1)
@@ -143,7 +143,7 @@ private struct LastSessionView: View {
     private func figures(_ session: WidgetSnapshot.Session) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(tempo ?? "No tempo")
-                .font(.largeTitle.weight(.bold).width(.condensed)).monospacedDigit().foregroundStyle(Palette.ink)
+                .font(.system(.largeTitle, design: .serif, weight: .semibold)).monospacedDigit().foregroundStyle(Palette.ink)
                 .accessibilityLabel(spokenTempo)
             Text(swings(session.swingCount)).font(.subheadline).foregroundStyle(Palette.inkSecondary)
         }

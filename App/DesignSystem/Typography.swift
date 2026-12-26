@@ -1,11 +1,14 @@
 import SwiftUI
 
-/// Condensed, scoreboard-like figures and headings over standard body text. All sizes follow Dynamic Type.
+/// Serif headings and typewriter figures over standard body text, like a yardage book. All sizes follow Dynamic Type.
 extension Font {
-    static let screenHeading = Font.title2.weight(.bold).width(.condensed)
-    static let cardHeading = Font.headline.width(.condensed)
-    static let figure = Font.title2.weight(.semibold).width(.condensed)
-    static let figureLarge = Font.largeTitle.weight(.bold).width(.condensed)
+    static let screenHeading = Font.system(.title2, design: .serif, weight: .semibold).italic()
+    static let cardHeading = Font.system(.headline, design: .serif, weight: .semibold)
+    static let figure = Font.system(.title3, design: .monospaced, weight: .semibold)
+    static let figureLarge = Font.system(.largeTitle, design: .serif, weight: .semibold)
+    /// Column names and other small labels.
+    static let label = Font.system(.caption, design: .monospaced, weight: .medium)
+    static let aside = Font.system(.subheadline, design: .serif).italic()
 }
 
 enum Spacing {

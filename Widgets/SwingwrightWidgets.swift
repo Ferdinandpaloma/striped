@@ -95,7 +95,7 @@ private struct LockScreenView: View {
                 }
                 VStack(alignment: .trailing, spacing: 0) {
                     Text("Time").font(.caption).foregroundStyle(Palette.onSlateSecondary)
-                    ElapsedText(state: state).font(.title2.weight(.semibold).width(.condensed))
+                    ElapsedText(state: state).font(.system(.title2, design: .serif, weight: .semibold))
                 }
             }
             if let ratio = state.tempoRatio { SlateTempoBar(ratio: ratio) }
@@ -145,7 +145,7 @@ private struct Readout: View {
         VStack(alignment: alignment, spacing: 0) {
             Text(label).font(.caption).foregroundStyle(Palette.onSlateSecondary)
             Text(value)
-                .font(.title.weight(.bold).width(.condensed))
+                .font(.system(.title, design: .serif, weight: .semibold))
                 .monospacedDigit()
                 .contentTransition(.numericText())
                 .foregroundStyle(Palette.onSlate)

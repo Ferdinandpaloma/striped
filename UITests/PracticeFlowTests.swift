@@ -123,6 +123,18 @@ final class PracticeFlowTests: XCTestCase {
         XCTAssertTrue(app.sliders["Ratio"].isHittable, "The tempo target can be set here")
     }
 
+    func testOneSwingIsShownInEveryChapter() {
+        launch("-skipOnboarding", "-simulated", "-seedFixtures", "-openLatestSession")
+        XCTAssertTrue(app.staticTexts["Tempo by swing"].waitForExistence(timeout: 30))
+        tap("Next: Swing 1")
+        XCTAssertTrue(app.buttons["Showing Swing 1"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Showing Average"].exists, "Every chapter follows the choice")
+        tap("Replay")
+        XCTAssertTrue(text(containing: "hips seen from above, turned 44 degrees").exists, "The drawing shows swing 1")
+        tap("Previous: Average")
+        XCTAssertTrue(app.buttons["Showing Average"].waitForExistence(timeout: 5))
+    }
+
     func testSessionTableListsEverySwing() {
         launch("-skipOnboarding", "-simulated", "-seedFixtures", "-openLatestSession")
         tap("All measurements", timeout: 30)

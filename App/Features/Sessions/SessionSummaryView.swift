@@ -1,4 +1,3 @@
-import Charts
 import SwiftUI
 import SwingCore
 import SwingSession
@@ -27,8 +26,9 @@ struct SessionSummaryView: View {
         let swings = session.swings.filter { $0.club == club }
         return Page {
             if session.isSimulated { SimulatedBanner() }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(session.startDate.formatted(date: .complete, time: .shortened)).font(.headline).foregroundStyle(Palette.ink)
+            Card(spacing: 6) {
+                Text(session.startDate.formatted(.dateTime.weekday(.wide).month().day())).font(.figureLarge).foregroundStyle(Palette.ink)
+                Text(session.startDate.formatted(date: .omitted, time: .shortened)).font(.aside).foregroundStyle(Palette.inkSecondary)
                 Text(totals(session)).foregroundStyle(Palette.ink)
                 Text(sensorLine(session)).font(.subheadline).foregroundStyle(Palette.inkSecondary)
             }
@@ -38,17 +38,12 @@ struct SessionSummaryView: View {
             } else {
                 insights(session)
                 if controller.goalProgress != nil, !controller.isActive { GoalCard() }
-                VStack(alignment: .leading, spacing: 12) {
-                    SectionHeading("Averages")
-                    if clubs.count > 1 {
-                        // Targets differ, so clubs are never averaged together.
-                        ChipPicker("Club", selection: Binding(get: { club }, set: { pickedClub = $0 }),
-                                   options: clubs.map { club in (club, "\(club.displayName), \(session.swings.count { $0.club == club })") })
-                    }
-                    TempoDistributionCard(club: club, tempos: session.swings(with: club).compactMap { $0.value(.tempoRatio) },
-                                          target: controller.settings.targets(for: club))
-                    averages(swings, session: session, club: club)
+                if clubs.count > 1 {
+                    // Targets differ, so clubs are never averaged together.
+                    ChipPicker("Club", selection: Binding(get: { club }, set: { pickedClub = $0 }),
+                               options: clubs.map { club in (club, "\(club.displayName), \(session.swings.count { $0.club == club })") })
                 }
+                SessionChapters(swings: swings, club: club, sources: session.sources, settings: controller.settings)
                 VStack(alignment: .leading, spacing: 12) {
                     SectionHeading(clubs.count > 1 ? "\(club.displayName) swings" : "All swings")
                     Picker("Show", selection: $showsTable) { Text("Tempo").tag(false); Text("All measurements").tag(true) }
@@ -71,25 +66,6 @@ struct SessionSummaryView: View {
 
     private func sensorLine(_ session: SessionRecord) -> String {
         session.sources.isEmpty ? "No sensor details were saved" : "Recorded with " + session.sources.map(\.displayName).formatted()
-    }
-
-    private func averages(_ swings: [SwingRecord], session: SessionRecord, club: Club) -> some View {
-        let short = club.stroke == .putt || club.stroke == .chip
-        let kinds: [MetricKind] = [.backswingDuration, .downswingDuration] + (short ? [.strokeBalance, .headPeakRotationAtImpact] : [.hipTurnBackswing, .headStability])
-        return TileGrid {
-            ForEach(kinds) { kind in
-                StatTile(label: kind.displayName, value: swings.statistics(kind).map { kind.formatted($0.mean) }, note: note(kind, session: session))
-            }
-        }
-    }
-
-    private func note(_ kind: MetricKind, session: SessionRecord) -> String? {
-        switch kind.group {
-        case .hip where !session.sources.contains(.phone): "Needs your iPhone on you"
-        case .head where !session.sources.contains(.headphones): "Needs headphones with motion sensors"
-        case .tempo where kind == .downswingDuration: "To estimated impact"
-        default: nil
-        }
     }
 
     @ViewBuilder private func insights(_ session: SessionRecord) -> some View {
@@ -147,78 +123,6 @@ struct SessionSummaryView: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-    }
-}
-
-struct TempoDistributionCard: View {
-    let club: Club
-    let tempos: [Double]
-    let target: SwingTargets
-    nonisolated private static let binWidth = 0.2
-
-    private struct Bin: Identifiable { let id: Int; let count: Int
-        var lower: Double { Double(id) * TempoDistributionCard.binWidth }
-    }
-
-    var body: some View {
-        let statistics = MetricStatistics(tempos)
-        Card {
-            Text("\(club.displayName) tempo").font(.cardHeading).accessibilityAddTraits(.isHeader)
-            if let statistics {
-                TileGrid {
-                    figure("Average", Format.ratio(statistics.mean), "Target \(Format.ratio(target.tempoRatio))")
-                    figure("Consistency", statistics.consistency.map(Format.percent) ?? "Not enough swings",
-                           statistics.consistency == nil ? "Needs 3 swings" : "100% means identical swings")
-                }
-                if tempos.count >= 3 { chart }
-                let hits = tempos.filter(target.contains(tempo:)).count
-                Text("\(hits) of \(tempos.count) swings landed in your target range.").font(.subheadline).foregroundStyle(Palette.inkSecondary)
-            } else {
-                Text("No tempo was measured with this club.").foregroundStyle(Palette.inkSecondary)
-            }
-        }
-    }
-
-    private func figure(_ label: String, _ value: String, _ note: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.subheadline).foregroundStyle(Palette.inkSecondary)
-            Text(value).font(.figure).monospacedDigit().foregroundStyle(Palette.ink)
-            Text(note).font(.caption).foregroundStyle(Palette.inkSecondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-
-    private var chart: some View {
-        let bins = Dictionary(grouping: tempos) { Int(($0 / Self.binWidth).rounded(.down)) }.map { Bin(id: $0.key, count: $0.value.count) }.sorted { $0.id < $1.id }
-        let low = min(target.tempoRatio - target.tempoTolerance, bins.first?.lower ?? 0) - 0.2
-        let high = max(target.tempoRatio + target.tempoTolerance, (bins.last?.lower ?? 0) + Self.binWidth) + 0.2
-        return VStack(alignment: .leading, spacing: 6) {
-            Chart {
-                RectangleMark(xStart: .value("Low", target.tempoRatio - target.tempoTolerance), xEnd: .value("High", target.tempoRatio + target.tempoTolerance))
-                    .foregroundStyle(Palette.good.opacity(0.14)).accessibilityHidden(true)
-                ForEach(bins) { bin in
-                    RectangleMark(xStart: .value("From", bin.lower + 0.012), xEnd: .value("To", bin.lower + Self.binWidth - 0.012),
-                                  yStart: .value("Base", 0), yEnd: .value("Swings", bin.count))
-                        .foregroundStyle(Palette.ink)
-                        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4))
-                        .accessibilityLabel("Tempo \(String(format: "%.1f to %.1f", bin.lower, bin.lower + Self.binWidth))")
-                        .accessibilityValue(Format.swings(bin.count))
-                }
-            }
-            .chartXScale(domain: low...high)
-            .chartXAxis { AxisMarks(values: .automatic(desiredCount: 5)) { v in
-                AxisTick().foregroundStyle(Palette.neutralMark)
-                if let x = v.as(Double.self) { AxisValueLabel(String(format: "%.1f", x), anchor: .top) }
-            } }
-            .chartYAxis { AxisMarks(values: .automatic(desiredCount: 3)) { v in
-                AxisGridLine().foregroundStyle(Palette.line)
-                if let n = v.as(Double.self), n == n.rounded() { AxisValueLabel(String(Int(n))) }
-            } }
-            .frame(height: 140)
-            .accessibilityLabel("Number of swings at each tempo")
-            LegendItem(color: Palette.good.opacity(0.35), text: "Your target range").font(.caption).foregroundStyle(Palette.inkSecondary)
-        }
     }
 }
 
