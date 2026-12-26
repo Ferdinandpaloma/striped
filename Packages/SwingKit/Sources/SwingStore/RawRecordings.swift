@@ -48,24 +48,38 @@ struct RawRecordings {
     }
 
     /// Time-ordered without duplicate timestamps.
-    mutating func capture(_ session: UUID, in range: ClosedRange<TimeInterval>? = nil) throws -> MotionCapture {
+    mutating func capture(_ session: UUID, in range: ClosedRange<TimeInterval>) throws -> MotionCapture {
         var capture = MotionCapture()
         for source in SensorSource.allCases {
             var samples: [MotionSample] = []
-            try read(session, source, in: range, willRead: { samples.reserveCapacity($0) }) { samples += $0 }
+            try read(session, source, in: range) { samples += $0 }
             if !samples.isEmpty { capture.streams[source] = samples }
         }
         return capture
     }
 
+    /// Time of the first sample of any sensor at or after `time`.
+    mutating func nextTime(_ session: UUID, from time: TimeInterval) throws -> TimeInterval? {
+        var next: TimeInterval?
+        for source in SensorSource.allCases {
+            guard let (data, index) = try open(session, source) else { continue }
+            for batch in index.batches where batch.times.upperBound >= time && batch.times.lowerBound < next ?? .infinity {
+                // Only a batch that began earlier has to be searched.
+                let first = batch.times.lowerBound >= time ? batch.times.lowerBound
+                    : MotionCodec.decodeAll(data[batch.bytes], in: time...batch.times.upperBound).flatMap(\.samples).map(\.timestamp).min()
+                next = [next, first].compactMap { $0 }.min()
+            }
+        }
+        return next
+    }
+
     /// Calls `body` with consecutive pieces of the recording, in time order and without duplicate timestamps,
     /// so that a long recording never has to be in memory as a whole.
     mutating func read(_ session: UUID, _ source: SensorSource, in range: ClosedRange<TimeInterval>? = nil, pieceSize: Int = 5_000,
-                       willRead: (Int) -> Void = { _ in }, _ body: ([MotionSample]) throws -> Void) throws {
+                       _ body: ([MotionSample]) throws -> Void) throws {
         guard let (data, index) = try open(session, source) else { return }
         // Late batches sit behind newer ones in the file.
         let batches = index.batches.filter { range?.overlaps($0.times) ?? true }.sorted { $0.times.lowerBound < $1.times.lowerBound }
-        if range == nil { willRead(batches.reduce(0) { $0 + $1.count }) }
         var start = 0
         while start < batches.count {
             var end = start, count = 0, newest = -Double.infinity

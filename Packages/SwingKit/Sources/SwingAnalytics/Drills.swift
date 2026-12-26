@@ -8,10 +8,12 @@ extension CoachingEngine {
 extension Drill {
     static let catalogue: [Drill] = [
         countedTempo, brushThrough, sameSwingThree, lowAndSlow, flowingStart, pauseAtTop, humOneNote, speedLadder, clubRotation, freshStart,
-        watchTheSpot, shadowTee, beltBuckle, wallTurn, stepThrough, heelPlant, pumpTwice, halfSpeedPath, windowCheck, headcoverLane,
-        splitHands, toeCheck, holdFinish,
-        waistHighRhythm, buttonsTogether, threeLengths, towelTarget, finishLow, feetTogether,
-        metronomePutts, coinPendulum, listenForIt, puttingLadder, teeGate, forearmPutts,
+        stepBeat, breatheOut, eyesShut, wedgeThenWood, lastFive,
+        watchTheSpot, shadowTee, beltBuckle, wallTurn, stepThrough, heelPlant, pumpTwice,
+        levelBelt, quietTurn, strikeFreeze, leadArm, cushion, capPeak,
+        halfSpeedPath, windowCheck, headcoverLane, splitHands, toeCheck, holdFinish, longThrough,
+        waistHighRhythm, buttonsTogether, threeLengths, towelTarget, finishLow, feetTogether, trailHand, sameScuff, clockHours,
+        metronomePutts, coinPendulum, listenForIt, puttingLadder, teeGate, forearmPutts, leadPutt, nearFar, stringLine,
     ]
 
     // MARK: Rhythm
@@ -76,6 +78,36 @@ extension Drill {
         "After each group, put the club down for two minutes.",
         "End the session while the last group still feels like the first."],
         purpose: "Keeps late swings like early ones", metric: .peakWristAngularVelocity)
+    static let stepBeat = Drill(name: "March, then swing", steps: [
+        "Without a ball, march on the spot and count your steps up to four.",
+        "Keep that beat in your head while you take your address position.",
+        "Swing back over three beats and pass the ball position on the fourth.",
+        "March again between swings. Do six, then hit three balls to the same beat."],
+        purpose: "Finds a natural walking rhythm for the swing", metric: .tempoRatio, strokes: [.full, .pitch])
+    static let breatheOut = Drill(name: "Out with the breath", steps: [
+        "Breathe in slowly as you swing back.",
+        "Let the breath go as you swing through, without forcing it.",
+        "If you catch yourself holding your breath at the top, make the next swing softer.",
+        "Make five without a ball, then five with one."],
+        purpose: "Softens the change of direction", metric: .tempoRatio)
+    static let eyesShut = Drill(name: "Lights out", steps: [
+        "Without a ball and with plenty of clear space, take your address and close your eyes.",
+        "Make a slow half swing and feel when the club changes direction.",
+        "Open your eyes at the finish and check that you are still in balance.",
+        "Do six, then make three normal swings with your eyes open."],
+        purpose: "Teaches you to feel timing instead of watching it", metric: .tempoRatio, strokes: [.full, .pitch, .chip])
+    static let wedgeThenWood = Drill(name: "Borrow the wedge", steps: [
+        "Make two easy swings with a wedge without a ball and count them out.",
+        "Pick up your longest club and make one swing to exactly that count.",
+        "Hit one ball with the long club, still counting.",
+        "Go back to the wedge and repeat the round five times."],
+        purpose: "Takes a short-club rhythm to the long clubs", metric: .tempoRatio, strokes: [.full])
+    static let lastFive = Drill(name: "Match the first five", steps: [
+        "After warming up, hit five balls and note the peak wrist rotation of each.",
+        "Practise as you planned, with a short rest after every ten balls.",
+        "Hit five more with the same club at the same effort and compare the numbers.",
+        "If the last five are clearly slower, plan fewer balls or longer rests next time."],
+        purpose: "Shows how many balls you can hit well", metric: .peakWristAngularVelocity, strokes: [.full])
 
     // MARK: Head and hips
 
@@ -121,6 +153,42 @@ extension Drill {
         "Do that once more, then swing all the way through.",
         "Repeat six times at an easy speed."],
         purpose: "Rehearses hips first, arms second", metric: .hipToWristLag, strokes: [.full, .pitch])
+    static let levelBelt = Drill(name: "Level across the belt", steps: [
+        "Hold a club across the front of your hips with both hands and take your address posture.",
+        "Turn back slowly in front of a mirror and watch the two ends of the club.",
+        "Keep both ends moving around you, without one dropping toward the ground.",
+        "Turn through the same way. Do ten, only as far as is comfortable."],
+        purpose: "Keeps the hips level as they turn", metric: .hipTiltRange, strokes: [.full])
+    static let quietTurn = Drill(name: "Steady trail knee", steps: [
+        "Without a ball, take your address with a little bend in your trail knee.",
+        "Swing back slowly and keep that same bend until you reach the top.",
+        "Stop there. You should feel your trail thigh working and your hips resting against it.",
+        "Do eight, then hit five balls at three quarters of your effort."],
+        purpose: "Gives the hip turn a firm end point", metric: .hipTurnBackswing, strokes: [.full, .pitch])
+    static let strikeFreeze = Drill(name: "Stop at the strike", steps: [
+        "Without a ball, swing down in slow motion and stop where the ball would be.",
+        "Look at your belt buckle. It should have turned past the ball, a little toward the target.",
+        "If it still points at the ball, turn your hips until it does not and feel that position.",
+        "Repeat six times, then swing through at an easy speed without stopping."],
+        purpose: "Shows where the hips are at impact", metric: .hipTurnAtImpact, strokes: [.full, .pitch])
+    static let leadArm = Drill(name: "One arm, full turn", steps: [
+        "Hold a short iron low on the grip with your lead hand only. Rest the other hand on your chest.",
+        "Without a ball, swing back to waist height.",
+        "Start through by turning your hips, and let the arm be pulled along.",
+        "Do eight gently, then hold the club normally and look for the same order. Stop if your shoulder hurts."],
+        purpose: "Lets the body bring the arms through", metric: .hipToWristLag, strokes: [.full, .pitch])
+    static let cushion = Drill(name: "Cushion on the wall", steps: [
+        "At home, without a club, hold a cushion against the wall with your forehead, just firmly enough that it stays.",
+        "Cross your arms and bend forward from the hips as you would at address.",
+        "Turn your shoulders slowly back and through without letting the cushion slip.",
+        "Do eight slow turns, then rest. Stop if your neck feels strained."],
+        purpose: "Teaches the body to turn under a still head", metric: .headPitchRange, strokes: [.full, .pitch])
+    static let capPeak = Drill(name: "Cap and horizon", steps: [
+        "Wear a cap and take your address in front of a mirror or a dark window.",
+        "Notice where the edge of the peak sits against something behind you.",
+        "Make slow half swings without a ball and keep the peak at that height until your hands pass your legs.",
+        "Do ten, glancing up only when you stop."],
+        purpose: "Reduces nodding before impact", metric: .headPitchRange, strokes: [.full, .pitch, .chip])
 
     // MARK: Plane and forearm
 
@@ -160,6 +228,12 @@ extension Drill {
         "If you wobble, make the next swing slower.",
         "Collect five steady finishes in a row, then add speed."],
         purpose: "Encourages a complete, balanced follow-through", metric: .followThroughRotation, strokes: [.full])
+    static let longThrough = Drill(name: "Half back, all the way through", steps: [
+        "Without a ball, swing back only until your hands are waist high.",
+        "Swing through to a full finish with your hands above your lead shoulder.",
+        "Let your trail heel come off the ground as you get there.",
+        "Do six, then hit six balls the same way at an easy effort."],
+        purpose: "Lengthens the follow-through", metric: .followThroughRotation, strokes: [.full, .pitch])
 
     // MARK: Pitching and chipping
 
@@ -199,6 +273,24 @@ extension Drill {
         "If you have to step, make the next one softer.",
         "Go back to your normal stance and keep the same easy pace."],
         purpose: "Calms the start and end of a short stroke", metric: .tempoRatio, strokes: [.pitch, .chip])
+    static let trailHand = Drill(name: "One hand on the wedge", steps: [
+        "Hold a wedge low on the grip with your trail hand only and stand close to the ball.",
+        "Without a ball, make small strokes that brush the grass and keep the wrist quiet.",
+        "Chip five balls a few steps with one hand.",
+        "Add the other hand and chip ten more with the same quiet wrist."],
+        purpose: "Steadies the wrists on short shots", metric: .wristRotationAtImpact, strokes: [.pitch, .chip])
+    static let sameScuff = Drill(name: "Brush the same spot", steps: [
+        "Push two tees into the grass, one near your feet and one beyond the ball position, with plenty of room for the club between them.",
+        "Without a ball, make a small swing between them and see where the club brushes the grass.",
+        "Make ten swings that brush level with the tees or just past them toward the target.",
+        "Take the tees away and chip ten balls, brushing the same spot."],
+        purpose: "Repeats the bottom of a short swing", metric: .swingPlaneAngle, strokes: [.pitch, .chip])
+    static let clockHours = Drill(name: "Around the clock", steps: [
+        "Picture a clock face with your head at twelve and the ball at six.",
+        "Swing your hands back to eight and through to four, or the mirror image if you play left-handed.",
+        "Do five of those, then five from nine to three.",
+        "Hit five balls at each length, with the same distance back and through."],
+        purpose: "Matches the length back and through", metric: .strokeBalance, strokes: [.pitch, .chip])
 
     // MARK: Putting
 
@@ -238,4 +330,22 @@ extension Drill {
         "Do ten without a ball.",
         "Hold the putter normally and roll ten short putts with the same quiet wrists."],
         purpose: "Quietens the wrists and forearms", metric: .wristRotationAtImpact, strokes: [.putt])
+    static let leadPutt = Drill(name: "Lead hand putts", steps: [
+        "Hold the putter with your lead hand only, a little lower than usual.",
+        "Roll ten short putts, letting the arm swing from the shoulder.",
+        "If the putter head twists, make the stroke shorter.",
+        "Add the other hand and roll ten more without gripping any tighter."],
+        purpose: "Quietens the wrists on the greens", metric: .wristRotationAtImpact, strokes: [.putt])
+    static let nearFar = Drill(name: "Near, far, near", steps: [
+        "Put one marker two steps away and another five steps away.",
+        "Putt to the near one, then the far one, then the near one again.",
+        "Say the same count on every putt. Only the length of the stroke should change.",
+        "Play five rounds and compare the tempo of the putts in the session."],
+        purpose: "Keeps one count for every distance", metric: .tempoRatio, strokes: [.putt])
+    static let stringLine = Drill(name: "Under the string", steps: [
+        "Stretch a string just above the ground along a straight putt, between two tees or pencils.",
+        "Place the ball under it and set the putter square to it.",
+        "Make ten slow strokes without a ball and compare the path of the putter with the string.",
+        "Roll ten putts along the string, each at the same pace."],
+        purpose: "Makes the path of the putter visible", metric: .planeDeviation, strokes: [.putt])
 }

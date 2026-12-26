@@ -116,12 +116,12 @@ public actor SwingStore: SessionStoring {
         do { try recordings.append(batch) } catch { throw Self.failure("The motion recording could not be saved.", error) }
     }
 
-    public func rawCapture(sessionID: UUID) throws -> MotionCapture {
-        do { return try recordings.capture(sessionID) } catch { throw Self.failure("The motion recording could not be read.", error) }
-    }
-
     public func rawCapture(sessionID: UUID, in range: ClosedRange<TimeInterval>) throws -> MotionCapture {
         do { return try recordings.capture(sessionID, in: range) } catch { throw Self.failure("The motion recording could not be read.", error) }
+    }
+
+    public func nextRawTime(sessionID: UUID, from time: TimeInterval) throws -> TimeInterval? {
+        do { return try recordings.nextTime(sessionID, from: time) } catch { throw Self.failure("The motion recording could not be read.", error) }
     }
 
     /// Oldest session first.

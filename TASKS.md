@@ -10,7 +10,6 @@
 5. Try every screen with VoiceOver.
 
 ## Later
-- Read recordings in pieces during reanalysis, to use less memory
 - More coaching rules, once real sessions show which ones help
 - Vendor adapters for specific Bluetooth IMUs, once their services are documented and hardware is available
 - Watch face complication
@@ -19,4 +18,4 @@
 
 ## Done
 - **Foundation** iOS, watchOS and widget targets, shared models, motion collection, calibration, detection, sessions, simulated sensors, watch link with backfill, clock sync, fusion, audio feedback, metrics with provenance, export, Bluetooth IMU architecture, camera pose mode
-- **2026-12-26** Goals, drill library, usual ranges, wider coaching, stroke path and balance, turn and rotation at impact, spoken club names, metronome paces and sounds, widgets, path and goal on watch and Live Activity, backup and restore, storage migration, diagnostics and detection tuning, missed-swing marks on both devices, recovery from stalls, clock restarts and lost messages
+- **2026-12-26** Goals, drill library, usual ranges, wider coaching, stroke path and balance, turn and rotation at impact, spoken club names, metronome paces and sounds, widgets, path and goal on watch and Live Activity, backup and restore, storage migration, diagnostics and detection tuning, missed-swing marks on both devices, recovery from stalls, clock restarts and lost messages, 53 drills, reanalysis a minute at a time (peak 36 MB instead of 442 MB for two hours, measured on a Mac)

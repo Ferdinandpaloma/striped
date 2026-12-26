@@ -5,7 +5,7 @@
 
 | Check | Result |
 |---|---|
-| `swift test` in Packages/SwingKit | 305 pass |
+| `swift test` in Packages/SwingKit | 309 pass |
 | Sensor and audio tests on the iOS simulator | 85 pass, including the metronome |
 | iOS + watchOS + widget simulator build | Succeeds, no compiler warnings |
 | Release build for iPhone and watch hardware (arm64, arm64_32), unsigned | Succeeds, no compiler warnings |
@@ -33,7 +33,6 @@ Hard cases added since: short putts are up to 10% off in tempo. A 0.1 s data gap
 - Core Motion's attitude convention is resolved against gravity at run time but has not been confirmed on hardware.
 - Forearm rotation assumes the watch's X axis runs along the forearm. Putting plane angle is unreliable and gets low confidence.
 - Tempo from the iPhone alone usually has too little confidence for coaching notes.
-- Reanalysis loads a whole recording: about 260 MB for two hours.
 - Exports contain the golfer's notes and swing labels.
 - Not checked: VoiceOver by hand, watch large text, system-rendered widgets, Lock Screen and Dynamic Island, sounds by ear, spoken club names, camera capture, Bluetooth pairing, real permission prompts.
 - The accessibility audit skips some findings that were checked by eye; the list and reasons are in `UITests/AccessibilityTests.swift`.

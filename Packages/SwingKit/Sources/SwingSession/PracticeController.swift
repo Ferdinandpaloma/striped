@@ -519,23 +519,19 @@ public final class PracticeController {
         needsReanalysis.remove(id)
         do {
             guard let before = try await current(id) else { return }
-            let capture = try await store.rawCapture(sessionID: id)
-            guard !capture.streams.isEmpty else { return }
             var context = AnalysisContext(club: before.club, settings: settings, calibrations: before.isSimulated ? [:] : calibrations)
             for source in currentSources { context.clockOffsets[source.source] = await source.clockOffset() }
             let clubs = clubLog?.session == id ? clubLog?.changes ?? [] : Self.clubs(in: before)
-            let found = await SwingPipeline.reanalyze(capture, sessionID: id, analyzer: analyzer, context: context,
-                                                      startDate: before.startDate, isSimulated: before.isSimulated, clubs: clubs)
+            let found = try await SwingPipeline.reanalyze(sessionID: id, in: store, analyzer: analyzer, context: context,
+                                                          startDate: before.startDate, isSimulated: before.isSimulated, clubs: clubs)
+            guard let times = found.times else { return }
             // Read again, because the golfer may have edited it meanwhile.
             guard var record = try await current(id) else { return }
             record.merge(found.swings, within: Self.sameSwing)
             record.events = Self.trimmed((found.events + (record.events ?? []).filter { $0.kind == .flaggedFalse || $0.kind == .flaggedMissed })
                 .sorted { $0.time < $1.time })
-            record.sources = SensorSource.allCases.filter { capture.streams[$0] != nil || record.sources.contains($0) }
-            if record.activeDuration == 0 {
-                let times = capture.streams.values.flatMap { [$0.first?.timestamp, $0.last?.timestamp].compactMap { $0 } }
-                record.activeDuration = (times.max() ?? 0) - (times.min() ?? 0)
-            }
+            record.sources = SensorSource.allCases.filter { found.sources.contains($0) || record.sources.contains($0) }
+            if record.activeDuration == 0 { record.activeDuration = times.upperBound - times.lowerBound }
             await update(record, refreshesInsights: true)
         } catch { report(error) }
     }
@@ -723,11 +719,11 @@ public final class PracticeController {
     /// Runs detection again on a stored recording with the given settings, without changing the session.
     public func previewDetection(sessionID: UUID, settings: UserSettings) async throws -> (swings: [SwingRecord], events: [DetectionEvent]) {
         guard let record = try await store.session(id: sessionID) else { throw SwingError.invalidState("The session was not found.") }
-        let capture = try await store.rawCapture(sessionID: sessionID)
-        guard !capture.streams.isEmpty else { throw SwingError.invalidState("This session has no raw recording.") }
         let context = AnalysisContext(club: record.club, settings: settings, calibrations: record.isSimulated ? [:] : calibrations)
-        return await SwingPipeline.reanalyze(capture, sessionID: sessionID, analyzer: analyzer, context: context,
-                                             startDate: record.startDate, isSimulated: record.isSimulated, clubs: Self.clubs(in: record))
+        let found = try await SwingPipeline.reanalyze(sessionID: sessionID, in: store, analyzer: analyzer, context: context,
+                                                      startDate: record.startDate, isSimulated: record.isSimulated, clubs: Self.clubs(in: record))
+        guard found.times != nil else { throw SwingError.invalidState("This session has no raw recording.") }
+        return (found.swings, found.events)
     }
 
     // MARK: Backup

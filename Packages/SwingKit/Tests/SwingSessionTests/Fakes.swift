@@ -152,9 +152,9 @@ final class FaultyStore: SessionStoring, @unchecked Sendable {
     func deleteSession(id: UUID) async throws { try await base.deleteSession(id: id) }
     func deleteAllData() async throws { try await base.deleteAllData() }
     func appendRaw(_ batch: MotionBatch) async throws { try await write(); try await base.appendRaw(batch) }
-    func rawCapture(sessionID: UUID) async throws -> MotionCapture {
-        if let delay { try? await Task.sleep(for: delay) }
-        return try await base.rawCapture(sessionID: sessionID)
+    func nextRawTime(sessionID: UUID, from time: TimeInterval) async throws -> TimeInterval? {
+        if let delay, time == -.infinity { try? await Task.sleep(for: delay) }
+        return try await base.nextRawTime(sessionID: sessionID, from: time)
     }
     func rawCapture(sessionID: UUID, in range: ClosedRange<TimeInterval>) async throws -> MotionCapture {
         try await base.rawCapture(sessionID: sessionID, in: range)

@@ -120,10 +120,10 @@ public struct CoachingEngine: Coaching {
         return difference < 0
             ? [Finding(rule: "tempo.quick", severity: .attention, weight: weight, title: "Give the backswing more time",
                        explanation: "Your backswing is short in time compared with your downswing.",
-                       evidence: evidence, drills: [.countedTempo, .humOneNote, .waistHighRhythm, .feetTogether, .metronomePutts], metric: .tempoRatio, confidence: s.confidence)]
+                       evidence: evidence, drills: [.countedTempo, .humOneNote, .waistHighRhythm, .feetTogether, .metronomePutts, .stepBeat, .eyesShut, .nearFar], metric: .tempoRatio, confidence: s.confidence)]
             : [Finding(rule: "tempo.slow", severity: .attention, weight: weight, title: "Swing through with more intent",
                        explanation: "Your backswing is long in time compared with your downswing.",
-                       evidence: evidence, drills: [.brushThrough, .finishLow, .metronomePutts, .humOneNote], metric: .tempoRatio, confidence: s.confidence)]
+                       evidence: evidence, drills: [.brushThrough, .finishLow, .metronomePutts, .humOneNote, .stepBeat], metric: .tempoRatio, confidence: s.confidence)]
     }
 
     private func tempoConsistency(_ data: Data) -> [Finding] {
@@ -134,7 +134,7 @@ public struct CoachingEngine: Coaching {
             return [Finding(rule: "tempo.variable", isSpread: true, severity: .attention, weight: 0.8 * variation / configuration.variableTempo,
                             title: "Repeat one tempo",
                             explanation: "The timing of your swing changes noticeably from one swing to the next.",
-                            evidence: evidence, drills: [.metronomePutts, .sameSwingThree, .speedLadder, .waistHighRhythm, .feetTogether], metric: .tempoRatio, confidence: s.confidence)]
+                            evidence: evidence, drills: [.metronomePutts, .sameSwingThree, .speedLadder, .waistHighRhythm, .feetTogether, .stepBeat, .eyesShut, .nearFar], metric: .tempoRatio, confidence: s.confidence)]
         }
         guard variation <= configuration.steadyTempo else { return [] }
         return [Finding(rule: "tempo.steady", isSpread: true, severity: .positive, weight: 1.2, title: "Repeatable tempo",
@@ -168,7 +168,7 @@ public struct CoachingEngine: Coaching {
                         title: "Let the change of direction settle",
                         explanation: "Your hands speed up almost immediately after they change direction at the top.",
                         evidence: "Your downswing was under way \(milliseconds(s.mean)) after the top on average, over \(s.count) \(data.noun).",
-                        drills: [.pauseAtTop, .humOneNote], metric: .tempoRatio, confidence: 0.7 * s.confidence)]
+                        drills: [.pauseAtTop, .humOneNote, .breatheOut], metric: .tempoRatio, confidence: 0.7 * s.confidence)]
     }
 
     private func head(_ data: Data, _ targets: SwingTargets) -> [Finding] {
@@ -185,7 +185,7 @@ public struct CoachingEngine: Coaching {
                         title: "Keep your head quieter through impact",
                         explanation: "Your head has turned away from its address position by the time you reach the ball. This is head rotation, not head position.",
                         evidence: "Head rotation at estimated impact averaged \(degrees(s.mean)) over \(s.count) \(data.noun). Your limit is \(degrees(limit)).\(data.usualNote(.headPeakRotationAtImpact))",
-                        drills: [.watchTheSpot, .shadowTee, .listenForIt], metric: .headPeakRotationAtImpact, confidence: s.confidence)]
+                        drills: [.watchTheSpot, .shadowTee, .listenForIt, .capPeak], metric: .headPeakRotationAtImpact, confidence: s.confidence)]
     }
 
     private func hips(_ data: Data, _ targets: SwingTargets) -> [Finding] {
@@ -196,7 +196,7 @@ public struct CoachingEngine: Coaching {
                                  title: "Turn your hips more going back",
                                  explanation: "Your hips are turning less in the backswing than your target. The phone moves with your clothing, so treat this as an estimate.",
                                  evidence: "Hip turn averaged \(degrees(s.mean)) over \(s.count) \(data.noun). Your target is \(degrees(target)).\(data.usualNote(.hipTurnBackswing))",
-                                 drills: [.beltBuckle, .wallTurn], metric: .hipTurnBackswing, confidence: s.confidence))
+                                 drills: [.beltBuckle, .wallTurn, .levelBelt], metric: .hipTurnBackswing, confidence: s.confidence))
         }
         if data.stroke == .full, let s = data.series(.hipTurnAtImpact, atLeast: configuration.minimumSwings),
            s.mean + 2 * s.standardError < -configuration.closedHipsDegrees {
@@ -204,7 +204,7 @@ public struct CoachingEngine: Coaching {
                                  title: "Hips not back to square at impact",
                                  explanation: "Your hips were still turned away from the target, compared with address, when you reached the ball. This is an estimate from the phone.",
                                  evidence: "At estimated impact your hips were \(degrees(abs(s.mean))) short of their address position on average, over \(s.count) \(data.noun).",
-                                 drills: [.heelPlant, .stepThrough, .pumpTwice], metric: .hipTurnAtImpact, confidence: s.confidence))
+                                 drills: [.heelPlant, .stepThrough, .pumpTwice, .strikeFreeze], metric: .hipTurnAtImpact, confidence: s.confidence))
         }
         return found
     }
@@ -222,7 +222,7 @@ public struct CoachingEngine: Coaching {
         if s.mean < -margin {
             return [Finding(rule: "sequence.wristFirst", severity: .attention, weight: 1.2, title: "Start down with your hips",
                             explanation: "Your wrist reached its fastest rotation before your hips did.",
-                            evidence: evidence, drills: [.stepThrough, .heelPlant, .pumpTwice], metric: .hipToWristLag, confidence: s.confidence)]
+                            evidence: evidence, drills: [.stepThrough, .heelPlant, .pumpTwice, .leadArm], metric: .hipToWristLag, confidence: s.confidence)]
         }
         // Leading by less than usual is the more useful thing to say.
         guard s.mean > margin, data.usual[.hipToWristLag]?.levelChange != -1 else { return [] }
@@ -238,7 +238,7 @@ public struct CoachingEngine: Coaching {
             return [Finding(rule: "plane.variable", isSpread: true, severity: .attention,
                             weight: 0.7 * s.deviation / configuration.variablePlaneDegrees, title: "Groove one swing path",
                             explanation: "The tilt of your downswing changes from swing to swing.",
-                            evidence: evidence, drills: [.halfSpeedPath, .windowCheck, .headcoverLane, .buttonsTogether],
+                            evidence: evidence, drills: [.halfSpeedPath, .windowCheck, .headcoverLane, .buttonsTogether, .sameScuff],
                             metric: .swingPlaneAngle, confidence: s.confidence)]
         }
         guard s.deviation < configuration.steadyPlaneDegrees else { return [] }
@@ -268,7 +268,7 @@ public struct CoachingEngine: Coaching {
                                  title: "Let the stroke run through",
                                  explanation: "Your stroke moved clearly less after the ball than before it.",
                                  evidence: "For every 10° of rotation going back there were \(degrees(10 * s.mean)) going through, averaged over \(s.count) \(data.noun).",
-                                 drills: [.coinPendulum, .finishLow], metric: .strokeBalance, confidence: s.confidence))
+                                 drills: [.coinPendulum, .finishLow, .clockHours], metric: .strokeBalance, confidence: s.confidence))
         }
         if let s = data.series(.peakWristAngularVelocity, atLeast: configuration.minimumSwingsForSpread), s.mean > 0,
            s.deviation / s.mean > configuration.variablePace {
@@ -293,7 +293,7 @@ public struct CoachingEngine: Coaching {
                                      title: "Your swing slowed during the session",
                                      explanation: "Late swings were slower than early ones, which can be a sign of tiredness. A break or a shorter session may help.",
                                      evidence: "Peak wrist rotation fell from \(rate(early.mean)) in the first \(third) \(data.noun) to \(rate(late.mean)) in the last \(third), down \(percent(drop)).",
-                                     drills: [.freshStart], metric: .peakWristAngularVelocity, confidence: min(early.confidence, late.confidence)))
+                                     drills: [.freshStart, .lastFive], metric: .peakWristAngularVelocity, confidence: min(early.confidence, late.confidence)))
             }
         }
         let tempos = data.values(.tempoRatio), half = tempos.count / 2
@@ -351,7 +351,7 @@ public struct CoachingEngine: Coaching {
             return [Finding(rule: "clubs.tempo", severity: .info, weight: difference / configuration.clubTempoDifference,
                             title: "Your rhythm changes with the club",
                             explanation: "You swung these two clubs to clearly different rhythms. The other notes are about your \(Self.noun(main)).",
-                            evidence: evidence, drills: [.clubRotation, .humOneNote], metric: .tempoRatio, confidence: confidence)]
+                            evidence: evidence, drills: [.clubRotation, .humOneNote, .wedgeThenWood], metric: .tempoRatio, confidence: confidence)]
         }
         guard difference + error < 0.5 * configuration.clubTempoDifference else { return [] }
         return [Finding(rule: "clubs.steady", severity: .positive, weight: 1.1, title: "One rhythm for every club",
@@ -563,23 +563,24 @@ private struct UsualRule: Sendable {
               [.watchTheSpot, .shadowTee, .listenForIt]),
         .init(.headPeakRotationAtImpact, .lower, .positive, "Quieter head than usual", "By estimated impact your head was closer to its address angle than it normally is."),
         .init(.headPitchRange, .higher, .info, "More nodding than usual", "Your head tipped up or down more before impact than it normally does.",
-              [.shadowTee, .watchTheSpot, .listenForIt]),
+              [.capPeak, .cushion, .listenForIt, .watchTheSpot]),
         .init(.hipTurnBackswing, .lower, .attention, "Less hip turn than usual", "Your hips turned less going back than they normally do. This is an estimate from the phone.",
               [.beltBuckle, .wallTurn], strokes: [.full]),
-        .init(.hipTurnBackswing, .higher, .info, "More hip turn than usual", "Your hips turned further going back than they normally do. This is an estimate from the phone.", strokes: long),
+        .init(.hipTurnBackswing, .higher, .info, "More hip turn than usual", "Your hips turned further going back than they normally do. This is an estimate from the phone.",
+              [.quietTurn], strokes: long),
         .init(.hipTurnAtImpact, .lower, .info, "Hips less open at impact than usual", "Your hips had turned less toward the target by estimated impact than they normally have.",
-              [.heelPlant, .stepThrough, .pumpTwice], strokes: long),
+              [.heelPlant, .stepThrough, .pumpTwice, .strikeFreeze], strokes: long),
         .init(.hipTurnAtImpact, .higher, .info, "Hips more open at impact than usual", "Your hips had turned further toward the target by estimated impact than they normally have.", strokes: long),
         .init(.hipTiltRange, .higher, .info, "More hip tilt than usual", "The phone at your hips tipped more during the swing than it normally does. Check that it sits snugly before reading much into this.",
-              [.wallTurn], strokes: [.full]),
+              [.levelBelt, .wallTurn], strokes: [.full]),
         .init(.hipToWristLag, .lower, .attention, "Hips lead by less than usual", "The gap between your hips and your wrist reaching their fastest rotation was smaller than it normally is.",
-              [.stepThrough, .heelPlant, .pumpTwice], strokes: long),
+              [.stepThrough, .heelPlant, .pumpTwice, .leadArm], strokes: long),
         .init(.wristRotationBackswing, .higher, .info, "More forearm roll going back", "Your forearm rolled more on the way to the top than it normally does.", [.toeCheck, .forearmPutts]),
         .init(.wristRotationBackswing, .lower, .info, "Less forearm roll going back", "Your forearm rolled less on the way to the top than it normally does.", [.toeCheck], strokes: long),
         .init(.wristRotationAtImpact, .higher, .info, "Forearm more closed at impact", "Your forearm was rolled further toward the target side at estimated impact than it normally is. This is the forearm, not the clubface.",
-              [.toeCheck, .splitHands, .forearmPutts]),
+              [.toeCheck, .splitHands, .forearmPutts, .trailHand, .leadPutt]),
         .init(.wristRotationAtImpact, .lower, .info, "Forearm more open at impact", "Your forearm was rolled less toward the target side at estimated impact than it normally is. This is the forearm, not the clubface.",
-              [.splitHands, .toeCheck, .forearmPutts]),
+              [.splitHands, .toeCheck, .forearmPutts, .trailHand, .leadPutt]),
         .init(.swingPlaneAngle, .higher, .info, "Steeper hand plane than usual", "Your hands came down on a more upright tilt than they normally do.",
               [.windowCheck, .halfSpeedPath, .buttonsTogether], strokes: [.full, .pitch, .chip]),
         .init(.swingPlaneAngle, .lower, .info, "Flatter hand plane than usual", "Your hands came down on a flatter tilt than they normally do.",
@@ -589,11 +590,11 @@ private struct UsualRule: Sendable {
         .init(.swingPlaneAngle, .tighter, .positive, "More repeatable plane than usual", "The tilt of your downswing changed less between swings than it normally does.",
               strokes: [.full, .pitch, .chip]),
         .init(.planeDeviation, .higher, .info, "A less flat path than usual", "Your hands strayed further from a single plane on the way down than they normally do.",
-              [.headcoverLane, .halfSpeedPath, .buttonsTogether, .teeGate]),
+              [.headcoverLane, .halfSpeedPath, .buttonsTogether, .teeGate, .stringLine]),
         .init(.followThroughRotation, .lower, .info, "Shorter follow-through than usual", "Your arms swung less far after estimated impact than they normally do.",
-              [.holdFinish, .finishLow, .coinPendulum]),
+              [.holdFinish, .longThrough, .finishLow, .coinPendulum]),
         .init(.strokeBalance, .lower, .info, "Less through for the same back", "Your stroke was shorter after the ball, relative to the backstroke, than it normally is.",
-              [.coinPendulum, .finishLow], strokes: [.pitch, .chip, .putt]),
+              [.coinPendulum, .finishLow, .clockHours], strokes: [.pitch, .chip, .putt]),
         .init(.peakWristAngularVelocity, .looser, .info, "Your pace changed more than usual", "Stroke speed differed more than it normally does. That is expected if you played to more distances.",
               [.puttingLadder, .threeLengths, .towelTarget], strokes: [.pitch, .chip, .putt]),
         .init(.peakWristAngularVelocity, .lower, .info, "Slower swing than usual", "Your wrist reached a lower peak rotation rate than it normally does. An easier session would show the same.",

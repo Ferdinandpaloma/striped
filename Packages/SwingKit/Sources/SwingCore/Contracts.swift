@@ -107,10 +107,10 @@ public protocol SessionStoring: Sendable {
 
     /// Appends to the session's raw recording for that source.
     func appendRaw(_ batch: MotionBatch) async throws
-    /// All raw samples in time order, duplicates removed.
-    func rawCapture(sessionID: UUID) async throws -> MotionCapture
-    /// Only the samples inside `range`, without decoding the rest of the session.
+    /// The raw samples inside `range` in time order, duplicates removed, without decoding the rest of the session.
     func rawCapture(sessionID: UUID, in range: ClosedRange<TimeInterval>) async throws -> MotionCapture
+    /// Time of the first raw sample of any sensor at or after `time`.
+    func nextRawTime(sessionID: UUID, from time: TimeInterval) async throws -> TimeInterval?
 
     /// Writes a temporary file and returns its URL.
     func export(sessionIDs: [UUID], format: ExportFormat) async throws -> URL
@@ -118,6 +118,13 @@ public protocol SessionStoring: Sendable {
     func backup() async throws -> URL
     /// Adds the sessions of a backup that are not here yet, and returns how many. Existing data is never replaced.
     func restore(from url: URL) async throws -> Int
+}
+
+extension SessionStoring {
+    /// The whole recording. Hundreds of megabytes for a long session, so prefer reading a range.
+    public func rawCapture(sessionID: UUID) async throws -> MotionCapture {
+        try await rawCapture(sessionID: sessionID, in: -.infinity ... .infinity)
+    }
 }
 
 public enum ExportFormat: String, Sendable, CaseIterable, Identifiable {

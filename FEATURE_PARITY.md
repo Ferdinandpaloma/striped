@@ -21,7 +21,7 @@ Status: **Done** = built and tested in simulators. **Partial** / **Missing** = s
 | Home and Lock Screen widgets | Last session and goal | Done, HW | Never shown by the system yet; needs the App Group in the signing profile | |
 | Watch shows tempo, hand path, goal | Tempo, count, path and goal | Done, HW | | |
 | Recording continues if the phone link drops; stop from either device; auto-stop after 15 min | Same | Done, HW | | |
-| Coach note after each session against your usual, with a drill (Premium; 78 rules, 60 drills) | Rules against your targets and your usual range; drill library by club and measure | Done, HW | Fewer rules and drills than Striped (theirs: 78 and 60) | 3 |
+| Coach note after each session against your usual, with a drill (Premium; 78 rules, 60 drills) | Rules against your targets and your usual range; library of 53 drills by club and measure | Done, HW | Fewer rules and drills than Striped (theirs: 78 and 60) | 3 |
 | Goals in sets of 10 with levels | Seven goals in sets of ten with levels | Done, HW | | |
 | Progress by club: usual range, last session, Same/Steadier/Drifting; set targets there (Premium) | Usual range, last session, trend labels, targets set in place | Done, HW | | |
 | Session report: every swing and session averages (Premium) | Averages and a table of every swing | Done | | |

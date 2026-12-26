@@ -201,22 +201,59 @@ public actor SwingPipeline {
         return output
     }
 
-    /// Replays a stored capture through a fresh pipeline in time order. `clubs` lists club changes during the
-    /// session; empty means `context.club` throughout.
+    /// What a replayed recording contained.
+    struct Replay: Sendable {
+        var swings: [SwingRecord] = []
+        var events: [DetectionEvent] = []
+        var sources: Set<SensorSource> = []
+        /// First and last sample; nil for an empty recording.
+        var times: ClosedRange<TimeInterval>?
+    }
+
+    private static let replayStep = 0.5
+    /// A whole number of steps, so that where a recording is cut does not change the result.
+    private static let replayWindow = 60.0
+
+    /// Replays a stored recording through a fresh pipeline in time order. Reads a minute at a time, because a long
+    /// session is hundreds of megabytes. `clubs` lists club changes during the session; empty means `context.club` throughout.
+    static func reanalyze(sessionID: UUID, in store: any SessionStoring, analyzer: any SwingAnalyzing, context: AnalysisContext,
+                          startDate: Date, isSimulated: Bool, clubs: [(from: TimeInterval, club: Club)] = []) async throws -> Replay {
+        var replay = Replay()
+        guard let start = try await store.nextRawTime(sessionID: sessionID, from: -.infinity) else { return replay }
+        let pipeline = SwingPipeline(sessionID: sessionID, analyzer: analyzer, context: context,
+                                     anchorDate: startDate, anchorTime: start, clubs: clubs)
+        var next: TimeInterval? = start
+        while let from = next {
+            let end = start + (((from - start) / replayWindow).rounded(.down) + 1) * replayWindow
+            let through = max(from, end.nextDown)
+            let capture = try await store.rawCapture(sessionID: sessionID, in: from...through)
+            await pipeline.replay(capture, from: start, isSimulated: isSimulated, into: &replay)
+            next = try await store.nextRawTime(sessionID: sessionID, from: through.nextUp)
+        }
+        await pipeline.finish(&replay)
+        return replay
+    }
+
+    /// The same for a capture that is already in memory.
     public static func reanalyze(_ capture: MotionCapture, sessionID: UUID, analyzer: any SwingAnalyzing,
                                  context: AnalysisContext, startDate: Date, isSimulated: Bool,
                                  clubs: [(from: TimeInterval, club: Club)] = []) async -> (swings: [SwingRecord], events: [DetectionEvent]) {
         guard let start = capture.streams.values.compactMap({ $0.first?.timestamp }).min() else { return ([], []) }
         let pipeline = SwingPipeline(sessionID: sessionID, analyzer: analyzer, context: context,
                                      anchorDate: startDate, anchorTime: start, clubs: clubs)
-        let chunk = 0.5
-        // Walks along the streams instead of regrouping them: a long session is hundreds of megabytes.
+        var replay = Replay()
+        await pipeline.replay(capture, from: start, isSimulated: isSimulated, into: &replay)
+        await pipeline.finish(&replay)
+        return (replay.swings, replay.events)
+    }
+
+    /// Feeds the sensors side by side in steps counted from `start`, the beginning of the recording.
+    private func replay(_ capture: MotionCapture, from start: TimeInterval, isSimulated: Bool, into replay: inout Replay) {
         let streams = capture.streams.sorted { $0.key.rawValue < $1.key.rawValue }
-        var positions = streams.map { _ in 0 }, sequence = 0
-        var swings: [SwingRecord] = [], events: [DetectionEvent] = []
+        var positions = streams.map { _ in 0 }
         while let next = streams.indices.filter({ positions[$0] < streams[$0].value.count })
             .map({ streams[$0].value[positions[$0]].timestamp }).min() {
-            let end = start + (((next - start) / chunk).rounded(.down) + 1) * chunk
+            let end = start + (((next - start) / Self.replayStep).rounded(.down) + 1) * Self.replayStep
             for i in streams.indices {
                 let samples = streams[i].value, first = positions[i]
                 var last = first
@@ -224,13 +261,18 @@ public actor SwingPipeline {
                 while last < samples.count, !(samples[last].timestamp >= end) || samples[last].timestamp <= next { last += 1 }
                 guard last > first else { continue }
                 positions[i] = last
-                sequence += 1
-                swings += await pipeline.ingest(MotionBatch(sessionID: sessionID, source: streams[i].key, sequence: sequence,
-                                                            samples: Array(samples[first..<last]), isSimulated: isSimulated))
+                replay.sources.insert(streams[i].key)
+                replay.swings += ingest(MotionBatch(sessionID: sessionID, source: streams[i].key, sequence: 0,
+                                                    samples: Array(samples[first..<last]), isSimulated: isSimulated))
             }
-            events += await pipeline.takeEvents()
+            replay.events += takeEvents()
         }
-        swings += await pipeline.flush()
-        return (swings, events + (await pipeline.takeEvents()))
+        let times = streams.flatMap { [$0.value.first?.timestamp, $0.value.last?.timestamp].compactMap { $0 } }
+        if let last = times.max(), last >= start { replay.times = start...max(last, replay.times?.upperBound ?? last) }
+    }
+
+    private func finish(_ replay: inout Replay) {
+        replay.swings += flush()
+        replay.events += takeEvents()
     }
 }

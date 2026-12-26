@@ -156,6 +156,20 @@ func makeBatch(_ session: UUID, _ source: SensorSource, _ sequence: Int, count: 
         }
     }
 
+    @Test func nextTimeWalksThroughEverySample() async throws {
+        let store = try SwingStore(inMemory: true), id = UUID()
+        #expect(try await store.nextRawTime(sessionID: id, from: 0) == nil)
+        for sequence in [0, 7, 1, 1] { try await store.appendRaw(makeBatch(id, sequence)) }
+        try await store.appendRaw(makeBatch(id, .phone, 3))
+        let expected = Set(try await store.rawCapture(sessionID: id).streams.values.joined().map(\.timestamp)).sorted()
+        var found: [TimeInterval] = [], from = -TimeInterval.infinity
+        while let next = try await store.nextRawTime(sessionID: id, from: from), found.count <= expected.count {
+            found.append(next)
+            from = next.nextUp
+        }
+        #expect(found == expected)
+    }
+
     @Test func tornWriteLosesOnlyItself() async throws {
         let folder = TemporaryFolder(), id = UUID(), file = folder.raw(id, .watch)
         var store = try SwingStore(directory: folder.url)

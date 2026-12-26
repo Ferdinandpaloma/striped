@@ -194,9 +194,9 @@ import Testing
 
     @Test func drillCatalogueIsComplete() {
         let drills = engine.drills
-        #expect((28...40).contains(drills.count))
+        #expect(drills.count >= 50)
         #expect(Set(drills.map(\.name)).count == drills.count)
         #expect(drills.allSatisfy { $0.steps.count >= 3 && $0.purpose?.isEmpty == false && $0.metric != nil && $0.strokes?.isEmpty != true })
-        for stroke in StrokeType.allCases { #expect(drills.count { $0.strokes?.contains(stroke) ?? true } >= 6, "\(stroke)") }
+        for stroke in StrokeType.allCases { #expect(drills.count { $0.strokes?.contains(stroke) ?? true } >= 12, "\(stroke)") }
     }
 }

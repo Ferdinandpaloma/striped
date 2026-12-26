@@ -61,6 +61,23 @@ import SwingStore
             #expect(part[.watch].count > 100)
         }
         #expect(clock.now - reading < .seconds(3))
+        // Reanalysis reads the recording in pieces.
+        let idle = memory()
+        let watching = Task.detached { () -> Double in
+            var highest = 0.0
+            while !Task.isCancelled { highest = max(highest, self.memory()); try? await Task.sleep(for: .milliseconds(5)) }
+            return highest
+        }
+        let analyzing = clock.now
+        let replayed = try await SwingPipeline.reanalyze(sessionID: id, in: rig.store, analyzer: SwingAnalyzer(),
+                                                         context: AnalysisContext(club: .iron, settings: UserSettings()),
+                                                         startDate: finished.startDate, isSimulated: false)
+        let analysis = clock.now - analyzing
+        watching.cancel()
+        let replayMemory = await watching.value - idle
+        #expect(replayed.swings.count == rounds * 12)
+        #expect(replayMemory < 100, "reanalysis used \(replayMemory) MB")
+        print("Reanalysis of two hours: \(analysis), memory +\(Int(replayMemory)) MB")
         print("Two hours: \(times.reduce(.zero, +)) live, first rounds \(early), last \(late), memory +\(Int(highest - before)) MB")
     }
 

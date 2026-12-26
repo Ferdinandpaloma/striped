@@ -82,6 +82,65 @@ import SwingStore
     }
 }
 
+/// Reading a recording a minute at a time must give exactly what reading all of it gives.
+@Suite struct StoredReplayTests {
+    private func batch(_ source: SensorSource, _ range: Range<Double>, _ impacts: [Double] = []) -> MotionBatch {
+        FakeSource.batch(source, range, impacts: impacts, session: UUID())
+    }
+
+    private func compare(_ capture: MotionCapture, club: Club = .iron, analyzer: any SwingAnalyzing,
+                         clubs: [(from: TimeInterval, club: Club)] = []) async throws -> Int {
+        let store = try SwingStore(inMemory: true), id = UUID(), date = Date(timeIntervalSince1970: 0)
+        for batch in capture.batches(sessionID: id, interval: 0.7) { try await store.appendRaw(batch) }
+        let context = AnalysisContext(club: club, settings: UserSettings())
+        // Storage rounds values, so both sides start from what was stored.
+        let all = try await store.rawCapture(sessionID: id)
+        let whole = await SwingPipeline.reanalyze(all, sessionID: id, analyzer: analyzer, context: context,
+                                                  startDate: date, isSimulated: true, clubs: clubs)
+        let pieces = try await SwingPipeline.reanalyze(sessionID: id, in: store, analyzer: analyzer, context: context,
+                                                       startDate: date, isSimulated: true, clubs: clubs)
+        #expect(pieces.swings.map(\.timeline) == whole.swings.map(\.timeline))
+        #expect(pieces.swings.map(\.metrics) == whole.swings.map(\.metrics))
+        #expect(pieces.swings.map(\.quality) == whole.swings.map(\.quality))
+        #expect(pieces.swings.map(\.path) == whole.swings.map(\.path))
+        #expect(pieces.swings.map(\.club) == whole.swings.map(\.club))
+        #expect(pieces.swings.map(\.date) == whole.swings.map(\.date))
+        // Every event has its own identifier.
+        func plain(_ events: [DetectionEvent]) -> [DetectionEvent] { events.map { var event = $0; event.id = id; return event } }
+        #expect(plain(pieces.events) == plain(whole.events))
+        #expect(pieces.sources == Set(all.streams.keys))
+        let times = all.streams.values.joined().map(\.timestamp)
+        #expect(pieces.times == times.min()!...times.max()!)
+        return pieces.swings.count
+    }
+
+    @Test(arguments: [3, 4, 5] as [UInt64]) func realAnalyzer(seed: UInt64) async throws {
+        let recording = SimulatedSession.range(club: .iron, swings: 14, rig: SensorRig(seed: seed)).generate()
+        let middle = recording.swings[7].timeline.address - 1
+        let count = try await compare(recording.capture.applying([.droppedSamples(.watch, fraction: 0.03)]), analyzer: SwingAnalyzer(),
+                                      clubs: [(-.infinity, .iron), (middle, .wedge)])
+        #expect(count >= 12)
+    }
+
+    @Test func swingAcrossTheCutAndLongSilence() async throws {
+        // Impacts right at the one-minute cut, and an hour without data.
+        let samples = batch(.watch, 0..<130, [59.9, 120.1]).samples + batch(.watch, 3_700..<3_720, [3_710]).samples
+        let count = try await compare(MotionCapture(streams: [.watch: samples, .phone: batch(.phone, 5..<125, []).samples]), analyzer: FakeAnalyzer())
+        #expect(count == 3)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func impossibleTimesAreSurvived() async throws {
+        let store = try SwingStore(inMemory: true), id = UUID()
+        let odd = [-1e300, 0, 1, .nan, 1e18, 1e300, .infinity].map {
+            MotionSample(timestamp: $0, attitude: .identity, rotationRate: .zero, userAcceleration: .zero, gravity: [0, 0, -1])
+        }
+        try await store.appendRaw(MotionBatch(sessionID: id, source: .watch, sequence: 0, samples: odd))
+        let found = try await SwingPipeline.reanalyze(sessionID: id, in: store, analyzer: FakeAnalyzer(),
+                                                      context: AnalysisContext(club: .iron, settings: UserSettings()), startDate: Date(), isSimulated: false)
+        #expect(found.swings.isEmpty && found.sources == [.watch])
+    }
+}
+
 @Suite struct SimulatedPracticeTests {
     /// True once SwingAnalytics has its real detector.
     static let hasRealAnalyzer = !String(describing: type(of: SwingAnalyzer().makeDetector(source: .watch, club: .iron, settings: .init())))
