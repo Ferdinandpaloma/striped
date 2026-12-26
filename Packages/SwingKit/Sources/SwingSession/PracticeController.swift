@@ -64,7 +64,8 @@ public final class PracticeController {
     private let checkpointInterval: TimeInterval = 15
     private var lastCheckpoint: (duration: TimeInterval, sources: [SensorSource]) = (0, [])
     private var isDrainingPause = false
-    private var pausedAt: TimeInterval = 0
+    /// Set from a pause until the next resume, so also while a paused session is being stopped.
+    private var pausedAt: TimeInterval?
     /// Clubs of the current session and when they came into use.
     private var clubLog: (session: UUID, changes: [(from: TimeInterval, club: Club)])?
     /// Sessions with data that live analysis has not seen.
@@ -187,6 +188,7 @@ public final class PracticeController {
         monitor = StreamMonitor()
         nextLabel = nil
         reportedErrors = []
+        pausedAt = nil
         let isSimulated = settings.useSimulatedSensors
         // The watch kept recording while this app was closed or had given up: continue that session, do not replace it.
         var earlier: SessionRecord?
@@ -274,6 +276,7 @@ public final class PracticeController {
             guard state == .paused else { return }
             // First, so that the first batches count.
             monitor.resume()
+            pausedAt = nil
             lastActivity = uptime()
             segmentStart = Date()
             state = .recording
@@ -349,7 +352,7 @@ public final class PracticeController {
     private func receive(_ incoming: MotionBatch, from source: any MotionSource) async {
         guard isActive, let pipeline, let id = session?.id, incoming.sessionID == id else { return }
         var batch = incoming
-        if state == .paused, !isDrainingPause {
+        if let pausedAt, !isDrainingPause {
             // A sensor that was out of reach may still deliver what it recorded before the pause.
             batch.samples.removeAll { !($0.timestamp <= pausedAt) }
             guard !batch.samples.isEmpty else { return }
@@ -686,7 +689,7 @@ public final class PracticeController {
                 Task { await self.setClub(club) }
             }
             // Ended while permission was being asked.
-            if !isActive { labels.stop() }
+            if state != .recording, state != .paused { labels.stop() }
         } catch { report(error) }
     }
 
