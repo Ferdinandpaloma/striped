@@ -189,10 +189,10 @@ final class FaultyStore: SessionStoring, @unchecked Sendable {
     let watch = FakeSource(.watch), headphones = FakeSource(.headphones), phone = FakeSource(.phone)
     let feedback = FakeFeedback(), labels = FakeLabels(), store: SwingStore, faults: FaultyStore, controller: PracticeController
 
-    init(sources: [SensorSource] = [.watch, .headphones, .phone], store: SwingStore? = nil) throws {
+    init(sources: [SensorSource] = [.watch, .headphones, .phone], store: SwingStore? = nil, analyzer: any SwingAnalyzing = FakeAnalyzer()) throws {
         self.store = try store ?? SwingStore(inMemory: true)
         faults = FaultyStore(self.store)
-        controller = PracticeController(store: faults, analyzer: FakeAnalyzer(), coach: FakeCoach(), feedback: feedback, labels: labels,
+        controller = PracticeController(store: faults, analyzer: analyzer, coach: FakeCoach(), feedback: feedback, labels: labels,
                                         sources: [watch, headphones, phone].filter { sources.contains($0.source) }, simulatedSources: [])
     }
 

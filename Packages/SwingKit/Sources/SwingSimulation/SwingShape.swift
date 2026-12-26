@@ -77,6 +77,39 @@ public struct SwingShape: Sendable, Hashable {
         return shape
     }
 
+    /// The same movement taking `backswing` + `downswing` = `duration` seconds in the given ratio.
+    public func tempo(_ ratio: Double, duration: Double? = nil) -> SwingShape {
+        var shape = self
+        let total = duration ?? backswing + downswing
+        shape.downswing = total / (1 + ratio)
+        shape.backswing = total - shape.downswing
+        shape.followThrough *= shape.downswing / downswing
+        return shape
+    }
+
+    /// Above 1 is quicker, with the same angles.
+    public func speed(_ factor: Double) -> SwingShape {
+        var shape = self
+        shape.backswing /= factor
+        shape.downswing /= factor
+        shape.followThrough /= factor
+        return shape
+    }
+
+    /// A shorter swing at the same tempo: 0.5 takes the arms back half as far.
+    public func partial(_ fraction: Double) -> SwingShape {
+        var shape = self
+        for path in [\SwingShape.armSwing, \.forearmRoll, \.hipTurn, \.hipSway, \.headTurn, \.headRelease] { shape[keyPath: path] *= fraction }
+        return shape
+    }
+
+    /// A rehearsal without a ball.
+    public var practice: SwingShape {
+        var shape = self
+        shape.impactShock = 0
+        return shape
+    }
+
     /// Element length including address hold, finish hold and recovery.
     public var totalDuration: Double { addressHold + backswing + downswing + followThrough + finishHold + recovery }
 
@@ -128,6 +161,12 @@ public enum Distractor: String, Sendable, Hashable, CaseIterable {
     case walking, waggle, pickingUpBall, equipmentAdjustment, fidgeting, gesture
     /// A backswing abandoned halfway and returned slowly to address.
     case abortedBackswing
+    /// Spinning the grip in the fingers.
+    case clubTwirl
+    /// Rubbing the club face with a towel.
+    case wipingClub
+    /// Raising the wrist and turning it to read the watch.
+    case checkingWatch
 
     public var typicalDuration: Double {
         switch self {
@@ -138,6 +177,9 @@ public enum Distractor: String, Sendable, Hashable, CaseIterable {
         case .fidgeting: 5
         case .gesture: 3
         case .abortedBackswing: 3
+        case .clubTwirl: 2
+        case .wipingClub: 5
+        case .checkingWatch: 3.5
         }
     }
 
@@ -199,6 +241,22 @@ public enum Distractor: String, Sendable, Hashable, CaseIterable {
             s.armSwing = -60.0.radians * strength * back
             s.forearmRoll = -28.0.radians * strength * back
             s.hipYaw = -18.0.radians * strength * back
+        case .clubTwirl:
+            s.forearmRoll = 35.0.radians * wave(1.6)
+            s.wristHinge = 20.0.radians * wave(1.6, .pi / 2)
+            s = s.scaled(by: strength * envelope)
+        case .wipingClub:
+            s.armPitch = -30.0.radians
+            s.armSwing = 9.0.radians * wave(2.2)
+            s.wristHinge = 12.0.radians * wave(2.2, 0.6)
+            s.headPitch = -10.0.radians
+            s.handShift = Vector3(0, 0.06 * wave(2.2), 0)
+            s = s.scaled(by: strength * envelope)
+        case .checkingWatch:
+            let raise = plateau(0.6)
+            s.armPitch = -60.0.radians * strength * raise
+            s.forearmRoll = 75.0.radians * strength * raise
+            s.headPitch = 8.0.radians * raise
         }
         return s
     }

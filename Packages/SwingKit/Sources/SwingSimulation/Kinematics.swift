@@ -117,6 +117,8 @@ public struct SensorRig: Sendable, Hashable {
     /// Hz per source.
     public var sampleRates: [SensorSource: Double] = [
         .watch: 100, .headphones: 25, .phone: 100, .externalLeadArm: 100, .externalTrailArm: 100]
+    /// Where the phone sits. Handed like the golfer; the waistband is at the front, beside the buckle.
+    public var phonePlacement = PhonePlacement.leadFrontPocket
     /// Device → pelvis (X forward, Y left, Z up) at address. Default: upright in the pocket, screen outward, leaning back.
     public var phoneMount = Quaternion(angle: 0.25, axis: [0, 1, 0])
         * Quaternion(angle: .pi / 2, axis: [0, 0, 1]) * Quaternion(angle: .pi / 2, axis: [1, 0, 0])
@@ -148,6 +150,15 @@ public struct SensorRig: Sendable, Hashable {
         self.sources = sources
         self.seed = seed
     }
+
+    /// Ways a phone ends up in a pocket, as further rotations of the default mount.
+    public static let phoneOrientations: [Quaternion] = [
+        .identity,
+        Quaternion(angle: .pi, axis: [0, 0, 1]), // upside down
+        Quaternion(angle: .pi, axis: [0, 1, 0]), // screen toward the leg
+        Quaternion(angle: .pi / 2, axis: [0, 0, 1]), // sideways
+        Quaternion(angle: 0.6, axis: [0.4, 0.7, -0.6]), // loose and tilted
+    ]
 
     /// The same rig without noise, bias or tremor.
     public var noiseless: SensorRig {
@@ -188,7 +199,11 @@ public struct SensorRig: Sendable, Hashable {
             return Pose(attitude: attitude, position: yaw.act(arm.act(Self.forearm * armRadius) + s.handShift))
         case .phone:
             let hip = Quaternion(angle: s.hipYaw, axis: [0, 0, 1])
-            let pocket = Vector3(0.10, 0.12 * hand.mirror, 0)
+            let pocket: Vector3 = switch phonePlacement {
+            case .leadFrontPocket: [0.10, 0.12 * hand.mirror, 0]
+            case .trailFrontPocket: [0.10, -0.12 * hand.mirror, 0]
+            case .waistband: [0.13, 0.05 * hand.mirror, 0.12]
+            }
             return Pose(attitude: yaw * hip * Quaternion(angle: s.hipPitch, axis: [0, 1, 0])
                             * Quaternion(angle: s.hipRoll, axis: [1, 0, 0]) * phoneMount,
                         position: yaw.act(hip.act(pocket) + s.hipShift))
