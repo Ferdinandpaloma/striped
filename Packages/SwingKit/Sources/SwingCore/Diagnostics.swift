@@ -18,7 +18,8 @@ public struct DetectionEvent: Codable, Sendable, Hashable, Identifiable {
     public var kind: Kind
     /// Short, stable name of the failed check, for example "tempoRatio".
     public var reason: String?
-    /// The value that was checked and its limit, when there is one.
+    /// The value that was checked and its limit, when there is one, in the detector's units:
+    /// rad/s, rad, s, g or a plain ratio. Convert before showing them.
     public var value: Double?
     public var limit: Double?
     public init(id: UUID = UUID(), time: TimeInterval, source: SensorSource?, kind: Kind, reason: String? = nil,
