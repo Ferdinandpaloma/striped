@@ -184,3 +184,25 @@ extension SessionRecord {
     /// Tempo varies by club, so callers filter first when mixing clubs matters.
     func swings(with club: Club?) -> [SwingRecord] { club.map { c in countedSwings.filter { $0.club == c } } ?? countedSwings }
 }
+
+extension MetricKind {
+    /// "1.08" and "s", for setting the unit smaller than the number.
+    func split(_ value: Double) -> (number: String, unit: String?) {
+        let text = formatted(value)
+        guard let space = text.firstIndex(of: " ") else { return (text, nil) }
+        return (String(text[..<space]), String(text[text.index(after: space)...]))
+    }
+
+    /// "0.81–1.25 s" or "25–31°".
+    func range(_ low: Double, _ high: Double) -> String {
+        let sign = CharacterSet(charactersIn: "°/s%")
+        if low < 0 { return "\(split(low).number) to \(formatted(high))" }
+        let end = unit == .ratio ? split(high).number : formatted(high)
+        return "\(split(low).number.trimmingCharacters(in: sign))–\(end)"
+    }
+}
+
+extension SessionRecord {
+    /// The golfer's own name, or one made from the club.
+    var title: String { notes.isEmpty ? "\(club.displayName) practice" : notes }
+}

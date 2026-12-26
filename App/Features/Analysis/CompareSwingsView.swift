@@ -16,7 +16,7 @@ struct CompareSwingsView: View {
             content(a, b)
         } else {
             ContentUnavailableView("Swings not found", systemImage: "square.split.2x1", description: Text("One of them may have been removed."))
-                .background(Palette.canvas.ignoresSafeArea())
+                .background(CourseBackground())
         }
     }
 

@@ -1,7 +1,7 @@
 import SwiftUI
 import SwingCore
 
-/// Line drawings for setup and calibration. The part to notice is persimmon.
+/// Line drawings for setup and calibration. The part to notice is rust.
 struct SetupArt: View {
     enum Subject: Equatable {
         case phone(PhonePlacement, Handedness)
@@ -38,7 +38,7 @@ struct SetupArt: View {
     }
 
     private func draw(in pen: Pen) {
-        let body = Palette.neutralMark, accent = Palette.persimmon
+        let body = Palette.neutralMark, accent = Palette.downswing
         switch subject {
         case .phone(let placement, let hand):
             // From the front, the golfer's left is on the viewer's right.
@@ -110,7 +110,7 @@ struct HowToStep: View {
         layout {
             SetupArt(subject: art).frame(width: 116, height: 78).background(Palette.inset, in: .rect(cornerRadius: 10))
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text("\(number)").font(.figure).foregroundStyle(Palette.persimmon)
+                Text("\(number)").font(.figure).foregroundStyle(Palette.downswing)
                 Text(text).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

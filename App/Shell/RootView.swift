@@ -15,7 +15,7 @@ struct RootView: View {
             if !isReady {
                 ProgressView("Opening your swing library")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Palette.canvas.ignoresSafeArea())
+                    .background(CourseBackground())
             } else if !controller.settings.hasCompletedOnboarding {
                 OnboardingView()
             } else {
@@ -62,11 +62,12 @@ struct RootView: View {
     private var tabs: some View {
         @Bindable var router = router
         return TabView(selection: $router.tab) {
-            HomeView().tabItem { Label("Home", systemImage: "house") }.tag(AppTab.home)
             PracticeView().tabItem { Label("Practice", systemImage: "figure.golf") }.tag(AppTab.practice)
-            HistoryView().tabItem { Label("History", systemImage: "chart.xyaxis.line") }.tag(AppTab.history)
-            SettingsView().tabItem { Label("Settings", systemImage: "gearshape") }.tag(AppTab.settings)
+            HistoryView(mode: .progress).tabItem { Label("Progress", systemImage: "chart.xyaxis.line") }.tag(AppTab.progress)
+            HistoryView(mode: .sessions).tabItem { Label("Sessions", systemImage: "clock.fill") }.tag(AppTab.sessions)
+            SettingsView().tabItem { Label("Profile", systemImage: "person.crop.circle.fill") }.tag(AppTab.profile)
         }
+        .shrinksTabBar()
         .sheet(item: $router.finishedSession) { link in
             NavigationStack {
                 SessionSummaryView(sessionID: link.id)
@@ -77,5 +78,12 @@ struct RootView: View {
             }
             .presentsErrors()
         }
+    }
+}
+
+private extension View {
+    /// The tab bar becomes one round button while scrolling down.
+    @ViewBuilder func shrinksTabBar() -> some View {
+        if #available(iOS 26, *) { tabBarMinimizeBehavior(.onScrollDown) } else { self }
     }
 }

@@ -45,7 +45,7 @@ struct DrillList: View {
                 if drill != drills.last { Divider().overlay(Palette.line).padding(.leading, 14) }
             }
         }
-        .background(Palette.card, in: .rect(cornerRadius: 20))
+        .background(Palette.card, in: .rect(cornerRadius: 24))
     }
 }
 
@@ -138,7 +138,7 @@ struct DrillSteps: View {
         Card(spacing: 14) {
             ForEach(Array(drill.steps.enumerated()), id: \.offset) { index, step in
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text("\(index + 1)").font(.figure).foregroundStyle(Palette.persimmon)
+                    Text("\(index + 1)").font(.figure).foregroundStyle(Palette.accent)
                     Text(step).foregroundStyle(Palette.ink)
                 }
                 .accessibilityElement(children: .combine)

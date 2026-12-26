@@ -66,9 +66,9 @@ struct DrillArt: View {
             pen.arrowhead(at: CGPoint(x: 34, y: 86), angle: 225, Palette.backswing)
             pen.dot(CGPoint(x: 124, y: 106), 5, Palette.ink)
         case .head:
-            pen.golfer(headColor: Palette.persimmon)
-            pen.line([CGPoint(x: 100, y: 30), CGPoint(x: 100, y: 104)], Palette.persimmon, width: 2, dash: [3, 5])
-            pen.ring(CGPoint(x: 100, y: 22), 17, Palette.persimmon, dash: [4, 4])
+            pen.golfer(headColor: Palette.downswing)
+            pen.line([CGPoint(x: 100, y: 30), CGPoint(x: 100, y: 104)], Palette.downswing, width: 2, dash: [3, 5])
+            pen.ring(CGPoint(x: 100, y: 22), 17, Palette.downswing, dash: [4, 4])
             pen.dot(CGPoint(x: 100, y: 108), 5, Palette.ink)
         case .hips:
             let centre = CGPoint(x: 100, y: 60)
@@ -81,10 +81,10 @@ struct DrillArt: View {
             pen.arrowhead(at: pen.point(centre, 52, 225), angle: 315, Palette.backswing)
         case .sequence:
             pen.golfer()
-            pen.line([CGPoint(x: 118, y: 112), CGPoint(x: 160, y: 112)], Palette.persimmon, width: 6)
-            pen.arrowhead(at: CGPoint(x: 160, y: 112), angle: 0, Palette.persimmon)
+            pen.line([CGPoint(x: 118, y: 112), CGPoint(x: 160, y: 112)], Palette.downswing, width: 6)
+            pen.arrowhead(at: CGPoint(x: 160, y: 112), angle: 0, Palette.downswing)
             pen.arc(center: CGPoint(x: 100, y: 60), radius: 46, from: 180, to: 250, Palette.backswing, width: 6)
-            pen.number("1", at: CGPoint(x: 172, y: 100), Palette.persimmon)
+            pen.number("1", at: CGPoint(x: 172, y: 100), Palette.downswing)
             pen.number("2", at: CGPoint(x: 34, y: 34), Palette.backswing)
         case .path:
             pen.line([CGPoint(x: 24, y: 106), CGPoint(x: 176, y: 106)], Palette.neutralMark, width: 4)

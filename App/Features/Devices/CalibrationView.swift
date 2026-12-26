@@ -74,7 +74,7 @@ struct CalibrationView: View {
 
     private func large(_ title: String, _ message: String) -> some View {
         VStack(spacing: 14) {
-            Text(title).font(.system(size: 88, weight: .semibold, design: .serif)).monospacedDigit()
+            Text(title).font(.display(88)).monospacedDigit()
                 .minimumScaleFactor(0.4).lineLimit(1).foregroundStyle(Palette.ink)
                 .contentTransition(.numericText(countsDown: true))
             Text(message).font(.title3).multilineTextAlignment(.center).foregroundStyle(Palette.inkSecondary)

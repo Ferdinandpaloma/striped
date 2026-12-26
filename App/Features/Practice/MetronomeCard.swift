@@ -67,8 +67,8 @@ struct MetronomeCard: View {
                 Spacer()
                 Button { toggle() } label: {
                     Image(systemName: metronome.isRunning ? "stop.fill" : "play.fill").font(.title3)
-                        .foregroundStyle(Palette.onPersimmon).frame(width: 52, height: 52)
-                        .background(Palette.persimmon, in: .circle)
+                        .foregroundStyle(Palette.onAccent).frame(width: 52, height: 52)
+                        .background(Palette.accent, in: .circle)
                 }
                 .accessibilityLabel(metronome.isRunning ? "Stop metronome" : "Start metronome")
             }

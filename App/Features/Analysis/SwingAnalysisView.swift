@@ -20,7 +20,7 @@ struct SwingAnalysisView: View {
         Group {
             if let swing = controller.swing(link, in: library) { content(swing) } else {
                 ContentUnavailableView("Swing not found", systemImage: "figure.golf", description: Text("It may have been removed from this session."))
-                    .background(Palette.canvas.ignoresSafeArea())
+                    .background(CourseBackground())
             }
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -100,7 +100,7 @@ struct SwingAnalysisView: View {
         return VStack(alignment: .leading, spacing: 12) {
             Text("\(swing.club.displayName), \(swing.date.formatted(date: .abbreviated, time: .shortened))").foregroundStyle(Palette.inkSecondary)
             Text(tempo.map { Format.ratio($0.value) } ?? "No tempo")
-                .font(.system(.largeTitle, design: .serif, weight: .semibold)).scaleEffect(1.5, anchor: .leading).padding(.vertical, 8)
+                .font(.figureLarge).scaleEffect(1.5, anchor: .leading).padding(.vertical, 8)
                 .monospacedDigit().foregroundStyle(Palette.ink)
                 .accessibilityLabel(tempo.map { "Tempo \(Format.spokenRatio($0.value))" } ?? "No tempo")
             ViewThatFits(in: .horizontal) {
@@ -163,7 +163,7 @@ struct SwingAnalysisView: View {
                 PhaseList(timeline: swing.timeline, playhead: playhead)
             }
             EmptyNote(title: "No recording for this swing",
-                      message: "Raw motion was not kept, so there are no charts. Turn on “Keep raw recordings” in Settings for future sessions.",
+                      message: "Raw motion was not kept, so there are no charts. Turn on “Keep raw recordings” in Profile for future sessions.",
                       symbol: "waveform.slash")
         case .loaded(let motion):
             Card(spacing: 18) {

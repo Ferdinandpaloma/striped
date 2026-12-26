@@ -6,7 +6,14 @@ struct SessionSummaryView: View {
     let sessionID: UUID
     @Environment(PracticeController.self) private var controller
     @Environment(SessionLibrary.self) private var library
+    @Environment(\.dismiss) private var dismiss
     @State private var pickedClub: Club?
+    @State private var isRenaming = false
+    @State private var name = ""
+    @State private var confirmsDeletion = false
+    @State private var shared: SharedFile?
+    @State private var isExporting = false
+    @State private var exportError: String?
     @State private var showsTable = LaunchOptions.has("-table")
 
     var body: some View {
@@ -14,7 +21,7 @@ struct SessionSummaryView: View {
             content(session)
         } else {
             ContentUnavailableView("Session not found", systemImage: "tray", description: Text("It may have been deleted."))
-                .background(Palette.canvas.ignoresSafeArea())
+                .background(CourseBackground())
         }
     }
 
@@ -26,24 +33,29 @@ struct SessionSummaryView: View {
         let swings = session.swings.filter { $0.club == club }
         return Page {
             if session.isSimulated { SimulatedBanner() }
-            Card(spacing: 6) {
-                Text(session.startDate.formatted(.dateTime.weekday(.wide).month().day())).font(.figureLarge).foregroundStyle(Palette.ink)
-                Text(session.startDate.formatted(date: .omitted, time: .shortened)).font(.aside).foregroundStyle(Palette.inkSecondary)
-                Text(totals(session)).foregroundStyle(Palette.ink)
-                Text(sensorLine(session)).font(.subheadline).foregroundStyle(Palette.inkSecondary)
+            Chapter(title: "Overview", explanation: "Counted swings make up the averages below. Practice swings and movements you removed are not counted. Every number comes from your sensors, so a chapter needs its sensor to be worn.") {
+                Button { name = session.notes; isRenaming = true } label: { ChapterIcon(symbol: "square.and.pencil") }
+                    .buttonStyle(.plain).accessibilityLabel("Rename session")
+            } content: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(session.title).font(.custom("Fraunces-SemiBold", size: 21, relativeTo: .title2)).foregroundStyle(Palette.ink)
+                    Text(session.startDate.formatted(.dateTime.weekday(.wide).month().day())).font(.aside).foregroundStyle(Palette.inkSecondary)
+                    Text(totals(session)).font(.mono).foregroundStyle(Palette.ink).padding(.top, 4)
+                    Text(sensorLine(session)).textCase(.uppercase).font(.label).foregroundStyle(Palette.inkSecondary).padding(.top, 2)
+                }
+                .accessibilityElement(children: .combine)
             }
-            .accessibilityElement(children: .combine)
             if session.swings.isEmpty {
                 EmptyNote(title: "No swings were found", message: "Try raising swing sensitivity in Settings, and check that your watch was recording. Very short putts and chips are the hardest to spot.", symbol: "figure.golf")
             } else {
-                insights(session)
-                if controller.goalProgress != nil, !controller.isActive { GoalCard() }
                 if clubs.count > 1 {
                     // Targets differ, so clubs are never averaged together.
                     ChipPicker("Club", selection: Binding(get: { club }, set: { pickedClub = $0 }),
                                options: clubs.map { club in (club, "\(club.displayName), \(session.swings.count { $0.club == club })") })
                 }
                 SessionChapters(swings: swings, club: club, sources: session.sources, settings: controller.settings)
+                insights(session)
+                if controller.goalProgress != nil, !controller.isActive { GoalCard() }
                 VStack(alignment: .leading, spacing: 12) {
                     SectionHeading(clubs.count > 1 ? "\(club.displayName) swings" : "All swings")
                     Picker("Show", selection: $showsTable) { Text("Tempo").tag(false); Text("All measurements").tag(true) }
@@ -53,19 +65,54 @@ struct SessionSummaryView: View {
                 highlights(session)
             }
         }
-        .navigationTitle("Session")
+        .navigationTitle(session.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { tools(session) }
+        .sheet(item: $shared) { ShareSheet(url: $0.url).presentationDetents([.medium, .large]) }
+        .alert("Name this session", isPresented: $isRenaming) {
+            TextField(session.title, text: $name)
+            Button("Save") { Task { await controller.setTitle(name, sessionID: session.id) } }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("The file could not be made", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {} message: { Text(exportError ?? "") }
+        .confirmationDialog("Delete this session?", isPresented: $confirmsDeletion, titleVisibility: .visible) {
+            Button("Delete session", role: .destructive) { dismiss(); Task { await controller.deleteSession(id: session.id) } }
+        } message: { Text("\(Format.swings(session.swings.count)) and the raw recording will be deleted. You can’t undo this.") }
+    }
+
+    @ToolbarContentBuilder private func tools(_ session: SessionRecord) -> some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            Menu {
+                Button("Spreadsheet (CSV)") { export(session, .csv) }
+                Button("Data with raw motion") { export(session, .jsonWithRaw) }
+            } label: {
+                if isExporting { ProgressView() } else { Label("Share session", systemImage: "square.and.arrow.up") }
+            }
+            .disabled(isExporting)
+            Menu {
+                Button("Rename", systemImage: "pencil") { name = session.notes; isRenaming = true }
+                Button("Delete session", systemImage: "trash", role: .destructive) { confirmsDeletion = true }
+                    .disabled(controller.isActive && controller.session?.id == session.id)
+            } label: { Label("Session options", systemImage: "ellipsis") }
+        }
+    }
+
+    private func export(_ session: SessionRecord, _ format: ExportFormat) {
+        isExporting = true
+        Task {
+            do { shared = SharedFile(url: try await controller.store.export(sessionIDs: [session.id], format: format)) }
+            catch { exportError = error.localizedDescription }
+            isExporting = false
+        }
     }
 
     private func totals(_ session: SessionRecord) -> String {
-        let rehearsals = session.swings.count - session.countedSwings.count
-        var text = Format.swings(session.countedSwings.count)
-        if rehearsals > 0 { text += " and \(rehearsals) practice" }
-        return text + (session.activeDuration > 0 ? " in \(Format.clock(session.activeDuration))" : ". The session was interrupted, so its length is unknown.")
+        let left = session.swings.count - session.countedSwings.count + session.removedImpacts.count
+        return "\(Format.swings(session.countedSwings.count)) counted" + (left > 0 ? " · \(left) not counted" : "")
     }
 
     private func sensorLine(_ session: SessionRecord) -> String {
-        session.sources.isEmpty ? "No sensor details were saved" : "Recorded with " + session.sources.map(\.displayName).formatted()
+        session.sources.isEmpty ? "No sensor details" : session.sources.map(\.displayName).joined(separator: " · ")
     }
 
     @ViewBuilder private func insights(_ session: SessionRecord) -> some View {
@@ -124,6 +171,14 @@ struct SessionSummaryView: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
     }
+}
+
+private struct SharedFile: Identifiable { let url: URL; var id: URL { url } }
+
+private struct ShareSheet: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: [url], applicationActivities: nil) }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 struct InsightCard: View {

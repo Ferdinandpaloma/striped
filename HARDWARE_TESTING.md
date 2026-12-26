@@ -8,16 +8,16 @@ Work from top to bottom. If a step in parts 1 to 4 fails, stop there, because th
 
 **If a step fails**, send back:
 1. The step number and what you saw.
-2. Settings › Diagnostics › **Copy report**, taken while the problem is visible or right after. The report leaves out device names, notes and swing labels.
-3. For anything about swings or motion: Settings › Export, that one session, format **Data with raw motion**.
+2. Profile › Diagnostics › **Copy report**, taken while the problem is visible or right after. The report leaves out device names, notes and swing labels.
+3. For anything about swings or motion: Profile › Export, that one session, format **Data with raw motion**.
 4. A screenshot of the watch if the problem shows there (side button and Digital Crown together, if screenshots are on in the watch settings. During a session this also pauses the workout).
 
 ## 15-minute smoke test
 Do this first, indoors, without a club. It needs parts 1 and 2.
 
-- [ ] **S1** Open the app on the iPhone and finish setup. Turn **Simulated sensors** off in Settings. *Expect:* no simulated banner on any screen.
+- [ ] **S1** Open the app on the iPhone and finish setup. Turn **Simulated sensors** off in Profile. *Expect:* no simulated banner on any screen.
 - [ ] **S2** Open the app on the watch and allow workouts when asked. *Expect:* "iPhone connected" under the Start button.
-- [ ] **S3** On the iPhone, open Settings › Diagnostics. *Expect:* Apple Watch says Ready, iPhone says Ready.
+- [ ] **S3** On the iPhone, open Profile › Diagnostics. *Expect:* Apple Watch says Ready, iPhone says Ready.
 - [ ] **S4** Start a session on the iPhone with the iron. *Expect:* the watch taps your wrist and shows a running timer within about 5 seconds.
 - [ ] **S5** Leave both still for 30 seconds, then look at Diagnostics. *Expect:* sample rates near 100 Hz for both, "Last sample" under 2 seconds, missing samples near 0.
 - [ ] **S6** Stand up with your hands together as if holding a club. Make 5 slow backswings, each followed by a fast downswing and a held finish, about 10 seconds apart. *Expect:* most are counted. The watch shows a tempo and taps your wrist.
@@ -159,7 +159,7 @@ There is no pass mark yet. These figures are the first real accuracy data the ap
 1. Keep **Keep raw recordings** on. Record one club per session, 20 to 30 swings, in one place.
 2. During the session, mark every missed swing at once and remove every false one. These marks are what tuning is judged by.
 3. Record 5 minutes of ordinary behaviour between shots with no swings at all, as a separate session.
-4. Open Settings › Diagnostics › **Tune swing detection** and pick the session. Run it with the current values first and read why movements were rejected.
+4. Open Profile › Diagnostics › **Tune swing detection** and pick the session. Run it with the current values first and read why movements were rejected.
 5. Change one limit at a time, starting with the check that rejected real swings. Look at missed swings now found, and at removed swings still found.
 6. Try the same values on the session from step 3 and on another day's session. Save only if both improve or stay the same. Values that fit a single session are usually wrong for the next one.
 7. Export the sessions as Data with raw motion and send them with your counts. They become test recordings, so later changes can be checked against real swings.

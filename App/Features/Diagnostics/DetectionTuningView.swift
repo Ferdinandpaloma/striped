@@ -25,7 +25,7 @@ struct DetectionTuningView: View {
     var body: some View {
         SettingsForm {
             if sessions.isEmpty {
-                Section { Text("Record a session first, with “Keep raw recordings” on in Settings.").foregroundStyle(Palette.inkSecondary) }
+                Section { Text("Record a session first, with “Keep raw recordings” on in Profile.").foregroundStyle(Palette.inkSecondary) }
             } else {
                 Section {
                     Picker("Session", selection: $sessionID) {

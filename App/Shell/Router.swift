@@ -2,12 +2,12 @@ import Observation
 import SwiftUI
 import SwingCore
 
-enum AppTab: String, Hashable { case home, practice, history, settings }
+enum AppTab: String, Hashable { case practice, progress, sessions, profile }
 
 /// App-wide navigation state.
 @MainActor @Observable
 final class Router {
-    var tab: AppTab = LaunchOptions.startTab ?? .home
+    var tab: AppTab = LaunchOptions.startTab ?? .practice
     /// Presents the summary after a session ends, however it was stopped.
     var finishedSession: SessionLink?
     /// Sheets that present errors themselves; the root stays quiet while any is open.

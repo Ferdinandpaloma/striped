@@ -3,7 +3,7 @@ import SwingCore
 import SwingSession
 
 struct HistoryView: View {
-    enum Mode: String, CaseIterable { case sessions = "Sessions", progress = "Progress" }
+    enum Mode: String { case sessions = "Sessions", progress = "Progress" }
     enum Period: String, CaseIterable, Identifiable {
         case week = "Last 7 days", month = "Last 30 days", quarter = "Last 90 days", all = "All time"
         var id: Self { self }
@@ -12,9 +12,9 @@ struct HistoryView: View {
         }
     }
 
+    let mode: Mode
     @Environment(PracticeController.self) private var controller
     @Environment(SessionLibrary.self) private var library
-    @State private var mode = LaunchOptions.has("-progress") ? Mode.progress : .sessions
     @State private var period = Period.all
     @State private var club: Club?
     @State private var pickedScope: ProgressScope?
@@ -37,12 +37,6 @@ struct HistoryView: View {
         NavigationStack {
             List {
                 Section {
-                    Picker("View", selection: $mode) { ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
-                        .pickerStyle(.segmented)
-                        .listRowInsets(EdgeInsets())
-                }
-                .listRowBackground(Color.clear)
-                Section {
                     if mode == .sessions {
                         Picker("Dates", selection: $period) { ForEach(Period.allCases) { Text($0.rawValue).tag($0) } }
                         Picker("Club", selection: $club) {
@@ -59,13 +53,14 @@ struct HistoryView: View {
                 if let error = library.loadError {
                     Section { Label(error, systemImage: "exclamationmark.triangle") }
                 } else if mode == .sessions { sessionList } else {
+                    MonthSummary(sessions: finished, scope: scope).listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 14, trailing: 4))
                     ProgressSections(sessions: finished, scope: scope)
                 }
             }
             .listSectionSpacing(14)
             .scrollContentBackground(.hidden)
-            .background(Palette.canvas.ignoresSafeArea())
-            .navigationTitle("History")
+            .background(CourseBackground())
+            .navigationTitle(mode.rawValue)
             .appDestinations()
             .confirmationDialog("Delete this session?", isPresented: Binding(get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } }),
                                 titleVisibility: .visible, presenting: pendingDeletion) { session in
@@ -104,5 +99,5 @@ struct HistoryView: View {
 }
 
 #if DEBUG
-#Preview { PreviewHost { HistoryView() } }
+#Preview { PreviewHost { HistoryView(mode: .sessions) } }
 #endif

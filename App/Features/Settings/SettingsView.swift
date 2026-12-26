@@ -56,7 +56,7 @@ struct SettingsView: View {
                     ListFooter("Swingwright \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""). Free, with no ads or purchases.")
                 }
             }
-            .navigationTitle("Settings")
+            .navigationTitle("Profile")
             .appDestinations()
             .navigationDestination(for: Route.self) { route in
                 switch route {
@@ -89,7 +89,7 @@ struct SettingsForm<Content: View>: View {
     var body: some View {
         Form { Group { content }.listRowBackground(Palette.card) }
             .scrollContentBackground(.hidden)
-            .background(Palette.canvas.ignoresSafeArea())
+            .background(CourseBackground())
     }
 }
 
@@ -245,7 +245,7 @@ private struct PrivacyView: View {
                 Text("Swingwright has no account, no server, no ads and no tracking. It never sends your data anywhere.")
                 Text("The microphone is used only if you turn on spoken club names, and only during practice. Nothing it hears is kept.")
                 Text("Data leaves your iPhone only when you share an export or a backup, save workouts to Health, or include the app in your own iPhone backup.")
-                Text("“Delete all data” in Settings removes everything from the app. Workouts already in Health and files you exported are not affected.")
+                Text("“Delete all data” in Profile removes everything from the app. Workouts already in Health and files you exported are not affected.")
             }
             .foregroundStyle(Palette.ink)
         }

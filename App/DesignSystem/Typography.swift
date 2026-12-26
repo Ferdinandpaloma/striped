@@ -1,19 +1,41 @@
+import CoreText
 import SwiftUI
+import UIKit
 
-/// Serif headings and typewriter figures over standard body text, like a yardage book. All sizes follow Dynamic Type.
+/// Fraunces for headings, DM Mono for figures and labels, the system font for reading. All sizes follow Dynamic Type.
+/// Both fonts are under the SIL Open Font License; see App/Fonts.
 extension Font {
-    static let screenHeading = Font.system(.title2, design: .serif, weight: .semibold).italic()
-    static let cardHeading = Font.system(.headline, design: .serif, weight: .semibold)
-    static let figure = Font.system(.title3, design: .monospaced, weight: .semibold)
-    static let figureLarge = Font.system(.largeTitle, design: .serif, weight: .semibold)
+    static let screenHeading = custom("Fraunces-SemiBoldItalic", size: 23, relativeTo: .title2)
+    static let cardHeading = custom("Fraunces-SemiBold", size: 18, relativeTo: .headline)
+    static let figure = custom("DMMono-Medium", size: 19, relativeTo: .title3)
+    static let figureLarge = custom("Fraunces-SemiBold", size: 34, relativeTo: .largeTitle)
+    static let numeral = custom("Fraunces-LightItalic", size: 50, relativeTo: .largeTitle)
+    static let mono = custom("DMMono-Regular", size: 15, relativeTo: .subheadline)
     /// Column names and other small labels.
-    static let label = Font.system(.caption, design: .monospaced, weight: .medium)
-    static let aside = Font.system(.subheadline, design: .serif).italic()
+    static let label = custom("DMMono-Regular", size: 12, relativeTo: .caption)
+    static let aside = custom("Fraunces-Italic", size: 15, relativeTo: .subheadline)
+    static func display(_ size: CGFloat) -> Font { custom("Fraunces-SemiBold", fixedSize: size) }
+}
+
+@MainActor enum Typography {
+    /// Call once, before the first view appears.
+    static func register() {
+        for name in ["Fraunces", "Fraunces-Italic", "DMMono-Regular", "DMMono-Medium"] {
+            guard let url = Bundle.main.url(forResource: name, withExtension: "ttf") else { assertionFailure("Missing font \(name)"); continue }
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        }
+        func font(_ name: String, _ size: CGFloat, _ style: UIFont.TextStyle) -> UIFont {
+            UIFontMetrics(forTextStyle: style).scaledFont(for: UIFont(name: name, size: size) ?? .preferredFont(forTextStyle: style))
+        }
+        let bar = UINavigationBar.appearance(), ink = UIColor(Palette.ink)
+        bar.largeTitleTextAttributes = [.font: font("Fraunces-SemiBoldItalic", 34, .largeTitle), .foregroundColor: ink]
+        bar.titleTextAttributes = [.font: font("DMMono-Regular", 15, .headline), .foregroundColor: ink]
+    }
 }
 
 enum Spacing {
     static let tight: CGFloat = 6
     static let small: CGFloat = 10
-    static let card: CGFloat = 16
-    static let section: CGFloat = 28
+    static let card: CGFloat = 18
+    static let section: CGFloat = 26
 }

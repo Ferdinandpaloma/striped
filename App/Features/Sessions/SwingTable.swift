@@ -29,7 +29,7 @@ struct SwingTable: View {
                 ForEach(swings) { swing in
                     Divider().overlay(Palette.line)
                     NavigationLink(value: swing.link) {
-                        Text("\(swing.index)").font(.figure).monospacedDigit().foregroundStyle(Palette.persimmon)
+                        Text("\(swing.index)").font(.figure).monospacedDigit().foregroundStyle(Palette.accent)
                             .frame(maxWidth: .infinity).frame(height: rowHeight).contentShape(.rect)
                     }
                     .buttonStyle(.plain)
@@ -52,7 +52,7 @@ struct SwingTable: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .background(Palette.card)
-        .clipShape(.rect(cornerRadius: 20))
+        .clipShape(.rect(cornerRadius: 24))
     }
 
     private func column(_ kind: MetricKind) -> some View {

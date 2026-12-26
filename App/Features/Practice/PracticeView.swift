@@ -7,6 +7,7 @@ import SwingSession
 struct PracticeView: View {
     @Environment(PracticeController.self) private var controller
     @Environment(Router.self) private var router
+    @Environment(SessionLibrary.self) private var library
     var body: some View {
         @Bindable var router = router
         NavigationStack(path: $router.practicePath) {
@@ -16,12 +17,37 @@ struct PracticeView: View {
             .navigationTitle("Practice")
             .navigationBarTitleDisplayMode(controller.isActive ? .inline : .large)
             .appDestinations()
+            #if DEBUG
+            .onAppear(perform: openRequestedScreen)
+            #endif
         }
     }
+
+    #if DEBUG
+    @State private var hasOpened = false
+    private func openRequestedScreen() {
+        guard !hasOpened else { return }
+        hasOpened = true
+        if LaunchOptions.has("-openGoal") { router.practicePath.append(GoalLink()) }
+        if LaunchOptions.has("-openDrills") { router.practicePath.append(DrillLibraryLink()) }
+        if LaunchOptions.has("-openDrill"), let drill = controller.drills.first { router.practicePath.append(DrillLink(drill: drill)) }
+        if LaunchOptions.has("-openMeasurement") { router.practicePath.append(MeasurementLink(kind: .tempoRatio, scope: .club(.iron))) }
+        if LaunchOptions.has("-openCamera") { router.practicePath.append(CameraLink()) }
+        if LaunchOptions.has("-openCalibration") { router.practicePath.append(DeviceLink(source: .phone)) }
+        if LaunchOptions.has("-openDevices") { router.practicePath.append(DevicesLink()) }
+        guard let session = library.sessions.first(where: { !$0.swings.isEmpty }) else { return }
+        if LaunchOptions.has("-openLatestSession") { router.practicePath.append(SessionLink(id: session.id)) }
+        if LaunchOptions.has("-openLatestSwing"), let swing = session.swings.last { router.practicePath.append(swing.link) }
+        if LaunchOptions.has("-openCompare"), session.swings.count > 1 {
+            router.practicePath.append(CompareLink(first: session.swings[session.swings.count - 1].link, second: session.swings[0].link))
+        }
+    }
+    #endif
 }
 
 struct PracticeSetupView: View {
     @Environment(PracticeController.self) private var controller
+    @Environment(SessionLibrary.self) private var library
     @Environment(Router.self) private var router
 
     var body: some View {
@@ -43,19 +69,25 @@ struct PracticeSetupView: View {
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeading("Sensors", detail: "Any one is enough to start. More sensors measure more.")
                 ReadinessCard()
+                if !controller.settings.useSimulatedSensors, controller.devices.values.allSatisfy({ !$0.state.isUsable }) {
+                    Button("Explore with simulated sensors") { controller.setSimulated(true) }.buttonStyle(SecondaryButtonStyle())
+                }
             }
+            GoalCard()
+            if let latest = library.included(controller.settings).first(where: { $0.endDate != nil && !$0.swings.isEmpty }) { LastTimeSection(session: latest) }
             MetronomeCard()
             NavigationLink(value: CameraLink()) {
                 Card {
                     Label("Camera mode", systemImage: "video").font(.cardHeading).foregroundStyle(Palette.ink)
                     Text("Films your swing and estimates your body position in 2D. It needs your iPhone on a tripod, so it works separately from sensor sessions.")
                         .font(.subheadline).foregroundStyle(Palette.inkSecondary)
-                    Text("Open camera mode").font(.headline).foregroundStyle(Palette.persimmon)
+                    Text("Open camera mode").font(.headline).foregroundStyle(Palette.accent)
                 }
                 .multilineTextAlignment(.leading)
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
+            DrillsLink()
         }
     }
 }
@@ -212,7 +244,7 @@ private struct LiveHero: View {
             .font(.headline).foregroundStyle(Palette.onSlateSecondary)
 
             Text(tempo.map(Format.ratio) ?? (swing == nil ? "Ready" : "No tempo"))
-                .font(.system(size: min(tempoSize, verticalSize == .compact ? 90 : 170), weight: .semibold, design: .serif)).monospacedDigit()
+                .font(.display(min(tempoSize, verticalSize == .compact ? 90 : 170))).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.4)
                 .foregroundStyle(Palette.onSlate)
                 .contentTransition(.numericText())
@@ -350,14 +382,14 @@ struct PocketModeView: View {
             Color.black.ignoresSafeArea()
             VStack(spacing: 14) {
                 Spacer()
-                Text("\(controller.swings.count)").font(.system(size: 96, weight: .semibold, design: .serif)).monospacedDigit()
+                Text("\(controller.swings.count)").font(.display(96)).monospacedDigit()
                 Text(controller.swings.count == 1 ? "swing" : "swings").font(.title3)
                 if controller.state == .paused { Label("Paused", systemImage: "pause.fill") }
                 if let error = controller.errorMessage { Text(error).font(.subheadline).multilineTextAlignment(.center) }
                 Spacer()
                 Label(isHolding ? "Keep holding" : "Hold to unlock", systemImage: "lock.open")
                     .font(.headline).padding(.horizontal, 24).frame(minHeight: 60)
-                    .background(.white.opacity(isHolding ? 0.3 : 0.12), in: .rect(cornerRadius: 20))
+                    .background(.white.opacity(isHolding ? 0.3 : 0.12), in: .rect(cornerRadius: 24))
                     .gesture(LongPressGesture(minimumDuration: 1.2).updating($isHolding) { value, state, _ in state = value }
                         .onEnded { _ in dismiss() })
                     .accessibilityAddTraits(.isButton)

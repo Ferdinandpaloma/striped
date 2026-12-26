@@ -91,7 +91,7 @@ struct LevelSteps: View {
             ForEach(1...GoalProgress.highestLevel, id: \.self) { level in
                 let passed = progress.isComplete || level < progress.level
                 RoundedRectangle(cornerRadius: 3)
-                    .fill(passed ? Palette.good : level == progress.level ? Palette.persimmon : Palette.line)
+                    .fill(passed ? Palette.good : level == progress.level ? Palette.accent : Palette.line)
                     .frame(width: 12, height: 6 + CGFloat(level) * 5)
             }
         }
@@ -203,7 +203,7 @@ struct GoalView: View {
             if controller.settings.goal == nil { Task { await controller.setGoal(kind) } } else { pending = kind }
         } label: {
             HStack(alignment: .top, spacing: 14) {
-                Image(systemName: kind.symbol).font(.title3).foregroundStyle(Palette.persimmon).frame(width: 28).accessibilityHidden(true)
+                Image(systemName: kind.symbol).font(.title3).foregroundStyle(Palette.accent).frame(width: 28).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(kind.title).font(.headline).foregroundStyle(Palette.ink)
                     Text(kind.explanation).font(.subheadline).foregroundStyle(Palette.ink)
@@ -213,7 +213,7 @@ struct GoalView: View {
             }
             .multilineTextAlignment(.leading)
             .padding(16)
-            .background(Palette.card, in: .rect(cornerRadius: 20))
+            .background(Palette.card, in: .rect(cornerRadius: 24))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

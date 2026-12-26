@@ -1,29 +1,33 @@
 import SwiftUI
 import UIKit
 
-/// Paper and persimmon: a pencilled yardage book, and the wood clubmakers once shaped by hand.
-/// Backswing is always blue and downswing always persimmon, on every screen.
+/// Ink on paper, like a yardage book. Backswing is always blue and downswing always rust, on every screen.
 enum Palette {
-    static let canvas = dynamic(0xF5F1E8, 0x14120E)
-    static let card = dynamic(0xEAE4D6, 0x211E18)
-    static let inset = dynamic(0xF7F4EC, 0x2D2921)
-    static let line = dynamic(0xD2C9B6, 0x474134)
+    static let canvas = dynamic(0xF2F0E3, 0x14130F)
+    static let card = dynamic(0xEBE4D4, 0x221F19)
+    static let inset = dynamic(0xF3F0E4, 0x2D2A22)
+    static let line = dynamic(0xD9D1BF, 0x474135)
 
-    static let ink = dynamic(0x1C1A15, 0xF5F0E4)
-    static let inkSecondary = dynamic(0x59523F, 0xBDB39F)
+    /// Lines of the course map behind a page.
+    static let map = dynamic(0xE3E0D1, 0x211F19)
+    /// Feet in drawings.
+    static let shade = dynamic(0xD8D1C1, 0x39342A)
+
+    static let ink = dynamic(0x11110F, 0xF4F0E3)
+    static let inkSecondary = dynamic(0x59564C, 0xBDB6A5)
 
     /// Interactive tint; also readable as text on `card` and `canvas`.
-    static let persimmon = dynamic(0xA63610, 0xF27A4E)
-    static let onPersimmon = dynamic(0xFFFFFF, 0x1D0D06)
+    static let accent = dynamic(0x11110F, 0xF4F0E3)
+    static let onAccent = dynamic(0xF3F0E4, 0x14130F)
 
     // Chart marks, validated for colour-vision deficiency on `card`.
-    static let backswing = dynamic(0x24579F, 0x5B9AE0)
-    static let downswing = dynamic(0xC8431A, 0xEB6A3C)
+    static let backswing = dynamic(0x1C4FA3, 0x5C94DC)
+    static let downswing = dynamic(0xB7561A, 0xE0793A)
     static let comparison = dynamic(0x0E8A78, 0x2BA38F)
-    static let neutralMark = dynamic(0x958B77, 0x7D7462)
+    static let neutralMark = dynamic(0x938E80, 0x7F7868)
 
     // State. Always paired with a symbol and words.
-    static let good = dynamic(0x1B5C31, 0x63C784)
+    static let good = dynamic(0x17613A, 0x63C784)
     static let caution = dynamic(0x6E4700, 0xE8B34A)
     static let bad = dynamic(0xA8201A, 0xFF8F87)
 

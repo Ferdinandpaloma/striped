@@ -33,7 +33,7 @@ final class PracticeFlowTests: XCTestCase {
         for _ in 0..<4 { tap("Continue") }
         tap("Not now")
         tap("Finish setup")
-        XCTAssertTrue(app.staticTexts["Ready to practice?"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Start practice"].waitForExistence(timeout: 5))
         XCTAssertFalse(text(containing: "Simulated").exists, "Real mode must not claim to be simulated")
     }
 
@@ -48,14 +48,14 @@ final class PracticeFlowTests: XCTestCase {
         XCTAssertTrue(text(containing: "3 swings").waitForExistence(timeout: 25))
         tap("End")
         tap("End and see summary")
-        XCTAssertTrue(app.navigationBars["Session"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Overview"].waitForExistence(timeout: 10))
         tap("Done")
 
-        app.tabBars.buttons["History"].tap()
+        app.tabBars.buttons["Sessions"].tap()
         let row = text(containing: "3 swings")
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.tap()
-        XCTAssertTrue(app.navigationBars["Session"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Overview"].waitForExistence(timeout: 5))
         tap("Edit swing 1")
         tap("Not a swing")
         tap("Remove swing")
@@ -71,7 +71,7 @@ final class PracticeFlowTests: XCTestCase {
         choice.tap()
         XCTAssertTrue(app.staticTexts["Level 1 of 5"].waitForExistence(timeout: 5))
         app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(text(containing: "Hit my tempo, Level 1 of 5").waitForExistence(timeout: 5), "Home shows the goal")
+        XCTAssertTrue(text(containing: "Hit my tempo, Level 1 of 5").waitForExistence(timeout: 5), "Practice shows the goal")
         text(containing: "Hit my tempo, Level 1 of 5").tap()
         tap("Clear goal")
         XCTAssertTrue(app.staticTexts["Clear this goal?"].waitForExistence(timeout: 5))
@@ -113,7 +113,7 @@ final class PracticeFlowTests: XCTestCase {
     }
 
     func testProgressOpensTrendAndTarget() {
-        launch("-skipOnboarding", "-simulated", "-seedFixtures", "-sampleCoach", "-startTab", "history", "-progress")
+        launch("-skipOnboarding", "-simulated", "-seedFixtures", "-sampleCoach", "-startTab", "progress")
         let row = app.buttons.matching(NSPredicate(format: "label == 'Tempo'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 30))
         XCTAssertTrue((row.value as? String ?? "").contains("usual range"))
@@ -135,6 +135,17 @@ final class PracticeFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["Showing Average"].waitForExistence(timeout: 5))
     }
 
+    func testRenameASession() {
+        launch("-skipOnboarding", "-simulated", "-seedFixtures", "-openLatestSession")
+        XCTAssertTrue(app.buttons["Rename session"].waitForExistence(timeout: 30))
+        app.buttons["Rename session"].tap()
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText("Onboarding!")
+        app.alerts.buttons["Save"].tap()
+        XCTAssertTrue(app.navigationBars["Onboarding!"].waitForExistence(timeout: 5))
+    }
+
     func testSessionTableListsEverySwing() {
         launch("-skipOnboarding", "-simulated", "-seedFixtures", "-openLatestSession")
         tap("All measurements", timeout: 30)
@@ -144,7 +155,7 @@ final class PracticeFlowTests: XCTestCase {
     }
 
     func testBackupReportsItsResult() {
-        launch("-skipOnboarding", "-simulated", "-seedFixtures", "-startTab", "settings", "-openBackup")
+        launch("-skipOnboarding", "-simulated", "-seedFixtures", "-startTab", "profile", "-openBackup")
         XCTAssertTrue(app.buttons["Choose a backup file"].waitForExistence(timeout: 30))
         tap("Create a backup")
         XCTAssertTrue(app.buttons["Save or share it"].waitForExistence(timeout: 30))
@@ -162,7 +173,7 @@ final class PracticeFlowTests: XCTestCase {
     }
 
     func testEraseReturnsToFirstLaunch() {
-        launch("-skipOnboarding", "-simulated", "-startTab", "settings")
+        launch("-skipOnboarding", "-simulated", "-startTab", "profile")
         tap("Delete all data")
         XCTAssertTrue(app.staticTexts["Delete everything?"].waitForExistence(timeout: 5))
         // The confirmation repeats the row's label.

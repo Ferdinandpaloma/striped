@@ -1,4 +1,3 @@
-import Charts
 import SwiftUI
 import SwingCore
 
@@ -22,13 +21,12 @@ struct SessionChapters: View {
     }
     private func has(_ kinds: MetricKind...) -> Bool { counted.contains { swing in kinds.contains { swing.metric($0) != nil } } }
 
-    private func cell(_ label: String, _ kind: MetricKind, qualifier: ((Double) -> String)? = nil, magnitude: Bool = false) -> StatCell? {
-        // Left out when no swing here has it, so a missing number always means this swing.
-        guard has(kind) else { return nil }
-        let value = value(kind)
+    private func cell(_ label: String, _ kind: MetricKind, qualifier: ((Double) -> String)? = nil) -> StatCell {
+        guard let value = value(kind) else { return StatCell(label: label, note: has(kind) ? nil : "not measured") }
+        let shown = kind.split(qualifier == nil ? value : abs(value))
         var note: String?
-        if swing == nil, let s = swings.statistics(kind), s.count > 1 { note = "\(kind.formatted(s.minimum)) to \(kind.formatted(s.maximum))" }
-        return StatCell(label: label, value: value.map { kind.formatted(magnitude ? abs($0) : $0) }, qualifier: value.flatMap { qualifier?($0) }, note: note)
+        if swing == nil, let s = swings.statistics(kind), s.count > 1 { note = kind.range(s.minimum, s.maximum) }
+        return StatCell(label: label, value: shown.number, unit: shown.unit, qualifier: qualifier?(value), note: note)
     }
 
     var body: some View {
@@ -47,23 +45,22 @@ struct SessionChapters: View {
     // MARK: Tempo
 
     private var tempo: some View {
-        Chapter(number: 1, title: "Tempo", explanation: "Tempo is backswing time divided by downswing time. Both come from your wrist sensor when you wear one, and otherwise from the phone, which is less exact. Impact is estimated from the motion, not from the ball.") {
+        Chapter(number: 1, title: "Tempo", explanation: "Tempo is backswing time divided by downswing time. Both come from your wrist sensor when you wear one, and otherwise from the phone, which is less exact. Impact is estimated from the motion, not from the ball. The dashed line is your target.\n\n" + consistency) {
             stepper
             if has(.tempoRatio) {
-                StatStrip(cells: [tempoCell, cell("Back", .backswingDuration), cell("Down", .downswingDuration)].compactMap { $0 })
+                StatStrip(cells: [tempoCell, cell("Back", .backswingDuration), cell("Down", .downswingDuration)])
                 if let back = value(.backswingDuration), let down = value(.downswingDuration) { TempoTimeline(backswing: back, downswing: down) }
                 BySwingChart(title: "Tempo by swing", unit: "Ratio to 1", kind: .tempoRatio, swings: counted,
                              guide: (target.tempoRatio, "Your target"), selection: $picked)
-                Text(consistency).font(.subheadline).foregroundStyle(Palette.inkSecondary)
             } else {
                 Text("No tempo was measured with this club.").foregroundStyle(Palette.inkSecondary)
             }
         }
     }
 
-    private var tempoCell: StatCell? {
+    private var tempoCell: StatCell {
         var result = cell("Tempo", .tempoRatio)
-        result?.isGood = value(.tempoRatio).map(target.contains(tempo:)) ?? false
+        result.isGood = value(.tempoRatio).map(target.contains(tempo:)) ?? false
         return result
     }
 
@@ -77,27 +74,27 @@ struct SessionChapters: View {
     // MARK: Hand path
 
     private var path: some View {
-        Chapter(number: 2, title: "Hand path", explanation: "The shape your hands draw, seen from the front and worked out from the sensor on your wrist. It is an estimate of your hands, not the path of the clubhead, and it is enlarged to fit.") {
+        Chapter(number: 2, title: "Path, plane & speed", explanation: "The shape your hands draw, seen from the front and worked out from the sensor on your wrist. It is an estimate of your hands, not the path of the clubhead, and it is enlarged to fit.") {
             let traces = counted.compactMap { swing in swing.path.map { (swing.id, HandTrace($0, handedness: settings.handedness)) } }
-            if !traces.isEmpty || has(.swingPlaneAngle, .peakWristAngularVelocity, .strokeBalance) {
+            if !traces.isEmpty || has(.swingPlaneAngle, .peakWristAngularVelocity, .strokeBalance, .peakWristSpeed) {
                 stepper
-                StatStrip(cells: (isShort
+                StatStrip(cells: isShort
                     ? [cell("Through to back", .strokeBalance), cell("Peak rotation", .peakWristAngularVelocity)]
-                    : [cell("Hand plane", .swingPlaneAngle), cell("Off plane", .planeDeviation), cell("Peak rotation", .peakWristAngularVelocity)]).compactMap { $0 })
+                    : [cell("Plane", .swingPlaneAngle), cell("Off plane", .planeDeviation), cell("Hand speed", .peakWristSpeed)])
                 if let swing {
                     if let trace = traces.first(where: { $0.0 == swing.id })?.1 { drawing([trace]) } else {
                         Text("There is no path for this swing.").foregroundStyle(Palette.inkSecondary)
                     }
                 } else if !traces.isEmpty { drawing(traces.map(\.1)) }
             } else {
-                SensorNeeded(title: "Needs Apple Watch", message: "Wear your watch or an arm sensor next time to see the path of your hands.")
+                SensorNeeded(title: "Needs Apple Watch", message: "Hand path, plane and speed are measured by your Apple Watch. Wear it for your next session.")
             }
         }
     }
 
     private func drawing(_ traces: [HandTrace]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HandPathsView(traces: traces).frame(height: 200).background(Palette.inset, in: .rect(cornerRadius: 12))
+            HandPathsView(traces: traces).frame(height: 220)
             TempoLegend(downswing: "Down to est. impact").font(.caption)
         }
     }
@@ -109,14 +106,16 @@ struct SessionChapters: View {
     }
 
     private var hips: some View {
-        Chapter(number: 3, title: "Hips", explanation: "How far your hips turn from address, estimated from the phone in your pocket or on your belt. A phone in a pocket partly follows your leg, so compare your own swings instead of aiming for an exact number. Sideways movement is not shown, because a phone cannot measure it as a distance.") {
+        Chapter(number: 3, title: "Hips", explanation: "How far your hips turn from address, estimated from the phone in your pocket or on your belt. A phone in a pocket partly follows your leg, so compare your own swings instead of aiming for an exact number. Sway stays empty, because a phone in a pocket cannot measure sideways movement as a distance.") {
             if has(.hipTurnBackswing) {
                 stepper
-                StatStrip(cells: [cell("Top", .hipTurnBackswing) { _ in "away" },
-                                  cell("Impact", .hipTurnAtImpact, qualifier: { $0 >= 0 ? "open" : "closed" }, magnitude: true),
-                                  cell("Lead wrist by", .hipToWristLag)].compactMap { $0 })
+                StatStrip(groups: [
+                    .init(title: "turn", cells: [cell("Top", .hipTurnBackswing) { _ in "away" }, cell("Impact", .hipTurnAtImpact) { $0 >= 0 ? "open" : "closed" }]),
+                    .init(title: "sway", cells: [StatCell(label: "Top", note: "not measured"), StatCell(label: "Impact", note: "not measured")]),
+                ])
                 if let top = value(.hipTurnBackswing) {
-                    HipTurnView(turn: .init(top: top, impact: value(.hipTurnAtImpact)), others: swing == nil ? counted.compactMap(turn) : [],
+                    let shown = HipTurnView.Turn(top: top, impact: value(.hipTurnAtImpact))
+                    HipTurnView(turns: swing == nil ? counted.compactMap(turn) : [shown], average: shown,
                                 backswing: value(.backswingDuration) ?? 0.8, downswing: value(.downswingDuration) ?? 0.27, handedness: settings.handedness)
                 } else {
                     Text("Hip turn was not measured for this swing.").foregroundStyle(Palette.inkSecondary)
@@ -135,7 +134,7 @@ struct SessionChapters: View {
         Chapter(number: 4, title: "Head", explanation: "How far your head has turned from address, measured by headphones with motion sensors. This is rotation only. It cannot show whether your head moved sideways or up and down.") {
             if has(.headPeakRotationAtImpact, .headStability) {
                 stepper
-                StatStrip(cells: [cell("At impact", .headPeakRotationAtImpact), cell("Nod", .headPitchRange), cell("Stability", .headStability)].compactMap { $0 })
+                StatStrip(cells: [cell("At impact", .headPeakRotationAtImpact), cell("Nod", .headPitchRange), cell("Stability", .headStability)])
                 if has(.headPeakRotationAtImpact) {
                     BySwingChart(title: "Head turn by swing", unit: "Degrees at est. impact", kind: .headPeakRotationAtImpact, swings: counted,
                                  guide: target.maxHeadRotationDegrees.map { ($0, "Your limit") }, selection: $picked)
@@ -151,21 +150,29 @@ struct SessionChapters: View {
 private struct TempoTimeline: View {
     let backswing: Double
     let downswing: Double
+    @ScaledMetric(relativeTo: .subheadline) private var row = 20.0
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Chart {
-                BarMark(xStart: .value("Start", 0), xEnd: .value("Top", backswing), y: .value("Swing", ""), height: 14).foregroundStyle(Palette.backswing)
-                BarMark(xStart: .value("Top", backswing), xEnd: .value("Impact", backswing + downswing), y: .value("Swing", ""), height: 14).foregroundStyle(Palette.downswing)
+        Canvas { context, size in
+            let end = backswing + downswing, longest = max(1.75, end + 0.35)
+            func x(_ t: Double) -> Double { t / longest * size.width }
+            let bar = row + 2, axis = bar + 9, pen = Pen(context: context)
+            func text(_ words: String, _ at: CGPoint, _ anchor: UnitPoint, _ font: Font = .aside) {
+                context.draw(Text(words).font(font).foregroundStyle(Palette.inkSecondary), at: at, anchor: anchor)
             }
-            .chartXScale(domain: 0...max(1.2, backswing + downswing + 0.1))
-            .chartYAxis(.hidden)
-            .chartXAxis { AxisMarks(values: .stride(by: 0.5)) { value in
-                AxisTick().foregroundStyle(Palette.neutralMark)
-                if let x = value.as(Double.self) { AxisValueLabel(String(format: "%.1f s", x), anchor: x == 0 ? .topLeading : .top).font(.label) }
-            } }
-            .frame(height: 46)
-            .accessibilityHidden(true)
-            TempoLegend(backswing: "Back", downswing: "Down to est. impact")
+            context.fill(Path(CGRect(x: 0, y: bar, width: x(backswing), height: 7)), with: .color(Palette.backswing))
+            context.fill(Path(CGRect(x: x(backswing), y: bar, width: x(downswing), height: 7)), with: .color(Palette.downswing))
+            pen.line([CGPoint(x: 0, y: axis), CGPoint(x: size.width, y: axis)], Palette.neutralMark, width: 1)
+            for t in stride(from: 0, through: longest, by: 0.25) {
+                let isHalf = (t * 2).rounded() == t * 2
+                pen.line([CGPoint(x: x(t), y: axis), CGPoint(x: x(t), y: axis + (isHalf ? 5 : 3))], Palette.neutralMark, width: 1)
+                if isHalf, t > 0 { text(String(format: "%.1f", t), CGPoint(x: x(t), y: axis + 7), .top, .label) }
+            }
+            text("back", CGPoint(x: 0, y: bar - 2), .bottomLeading)
+            text("down", CGPoint(x: x(backswing), y: bar - 2), .bottomLeading)
+            text("impact", CGPoint(x: x(end) + 5, y: bar + 4), .leading)
         }
+        .frame(height: 2 * row + 14)
+        .accessibilityHidden(true)
     }
 }

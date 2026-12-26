@@ -661,6 +661,11 @@ public final class PracticeController {
         }
     }
 
+    /// The golfer's name for a session. Empty goes back to the automatic one.
+    public func setTitle(_ title: String, sessionID: UUID) async {
+        await edit(sessionID) { $0.notes = title.trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
+
     // MARK: Goals and history
 
     public var drills: [Drill] { coach.drills }

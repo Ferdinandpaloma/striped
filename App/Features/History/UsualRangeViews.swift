@@ -57,7 +57,7 @@ struct UsualBand: View {
             pen.line([CGPoint(x: x(usual.average), y: y - 6), CGPoint(x: x(usual.average), y: y + 6)], Palette.ink, width: 2)
             if let value {
                 pen.dot(CGPoint(x: x(value), y: y), 7, Palette.card)
-                pen.dot(CGPoint(x: x(value), y: y), 5.5, Palette.persimmon)
+                pen.dot(CGPoint(x: x(value), y: y), 5.5, Palette.downswing)
             }
         }
         .frame(height: 18)
@@ -77,7 +77,7 @@ struct UsualBandLegend: View {
     @ViewBuilder private var items: some View {
         LegendItem(color: Palette.neutralMark.opacity(0.45), text: "Your usual range")
         HStack(spacing: 6) {
-            Circle().fill(Palette.persimmon).frame(width: 9, height: 9).accessibilityHidden(true)
+            Circle().fill(Palette.downswing).frame(width: 9, height: 9).accessibilityHidden(true)
             Text(marker)
         }
     }

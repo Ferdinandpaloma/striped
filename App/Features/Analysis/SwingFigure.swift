@@ -59,7 +59,7 @@ struct SwingFigure: View {
                 var arm = Path(); arm.move(to: shoulder); arm.addLine(to: place(now))
                 context.stroke(arm, with: .color(Palette.ink), style: .init(lineWidth: 4, lineCap: .round))
                 let p = place(now)
-                context.fill(Path(ellipseIn: CGRect(x: p.x - 6, y: p.y - 6, width: 12, height: 12)), with: .color(Palette.persimmon))
+                context.fill(Path(ellipseIn: CGRect(x: p.x - 6, y: p.y - 6, width: 12, height: 12)), with: .color(Palette.downswing))
             }
         }
         .accessibilityElement()

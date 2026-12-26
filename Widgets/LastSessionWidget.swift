@@ -163,7 +163,7 @@ private struct LastSessionView: View {
 
     private var empty: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Image(systemName: "figure.golf").font(.title2).foregroundStyle(Palette.persimmon).accessibilityHidden(true)
+            Image(systemName: "figure.golf").font(.title2).foregroundStyle(Palette.accent).accessibilityHidden(true)
             Text("No swings yet").font(.headline).foregroundStyle(Palette.ink)
             Text("Your last session shows here.").font(.caption).foregroundStyle(Palette.inkSecondary)
         }

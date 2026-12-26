@@ -61,7 +61,7 @@ struct TrendChart: View {
                         .lineStyle(StrokeStyle(lineWidth: 2))
                         .accessibilityHidden(true)
                     PointMark(x: .value("Date", point.date), y: .value(kind.displayName, point.value))
-                        .foregroundStyle(point.id == shown?.id ? Palette.persimmon : Palette.ink)
+                        .foregroundStyle(point.id == shown?.id ? Palette.downswing : Palette.ink)
                         .symbolSize(point.id == shown?.id ? 110 : 64)
                         .accessibilityLabel(point.date.formatted(date: .abbreviated, time: .omitted))
                         .accessibilityValue(kind.formatted(point.value))

@@ -31,7 +31,7 @@ struct OnboardingView: View {
             .id(step)
             footer
         }
-        .background(Palette.canvas.ignoresSafeArea())
+        .background(CourseBackground())
         .sheet(item: $calibrating) { CalibrationView(source: $0) }
     }
 
@@ -60,12 +60,12 @@ struct OnboardingView: View {
                 Button {
                     if hasPrepared { go(1) } else { prepare() }
                 } label: {
-                    if isPreparing { ProgressView().tint(Palette.onPersimmon) } else { Text(hasPrepared ? "Continue" : "Allow access") }
+                    if isPreparing { ProgressView().tint(Palette.onAccent) } else { Text(hasPrepared ? "Continue" : "Allow access") }
                 }
                 .buttonStyle(PrimaryButtonStyle()).disabled(isPreparing)
                 if !hasPrepared { Button("Not now") { go(1) }.frame(minHeight: 44) }
             case .calibrate:
-                Button("Finish setup") { finish(tab: .home) }.buttonStyle(PrimaryButtonStyle())
+                Button("Finish setup") { finish(tab: .practice) }.buttonStyle(PrimaryButtonStyle())
             default:
                 Button("Continue") { go(1) }.buttonStyle(PrimaryButtonStyle())
             }
@@ -207,7 +207,7 @@ private struct PermissionRow: View {
     let symbol: String, title: String, text: String
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
-            Image(systemName: symbol).font(.title3).foregroundStyle(Palette.persimmon).frame(width: 28).accessibilityHidden(true)
+            Image(systemName: symbol).font(.title3).foregroundStyle(Palette.accent).frame(width: 28).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.headline).foregroundStyle(Palette.ink)
                 Text(text).font(.subheadline).foregroundStyle(Palette.inkSecondary)
@@ -238,11 +238,11 @@ struct ChoiceList<Value: Hashable>: View {
                         }
                         Spacer()
                         Image(systemName: isSelected ? "checkmark.circle.fill" : "circle").font(.title3)
-                            .foregroundStyle(isSelected ? Palette.persimmon : Palette.line)
+                            .foregroundStyle(isSelected ? Palette.accent : Palette.line)
                     }
                     .padding(16)
                     .background(Palette.card, in: .rect(cornerRadius: 12))
-                    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(isSelected ? Palette.persimmon : .clear, lineWidth: 2) }
+                    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(isSelected ? Palette.accent : .clear, lineWidth: 2) }
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)

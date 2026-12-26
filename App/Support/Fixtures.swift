@@ -164,7 +164,7 @@ struct PreviewHost<Content: View>: View {
                 content().environment(controller).environment(library).environment(router).environment(metronome)
             } else { ProgressView() }
         }
-        .tint(Palette.persimmon)
+        .tint(Palette.accent)
         .task {
             guard let store = try? SwingStore(inMemory: true) else { return }
             await Fixtures.seed(store)

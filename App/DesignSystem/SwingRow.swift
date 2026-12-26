@@ -64,7 +64,7 @@ struct SwingList: View {
             }
         }
         .padding(.vertical, 4)
-        .background(Palette.card, in: .rect(cornerRadius: 20))
+        .background(Palette.card, in: .rect(cornerRadius: 24))
     }
 }
 
@@ -76,7 +76,7 @@ struct SessionRow: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(session.startDate.formatted(date: .abbreviated, time: .shortened)).font(.headline).foregroundStyle(Palette.ink)
             let tempo = session.swings.statistics(.tempoRatio)?.mean
-            Text([session.club.displayName, Format.swings(session.swings.count), tempo.map { "average tempo " + Format.ratio($0) }]
+            Text([session.notes.isEmpty ? session.club.displayName : session.notes, Format.swings(session.swings.count), tempo.map { "average tempo " + Format.ratio($0) }]
                 .compactMap { $0 }.joined(separator: ", "))
                 .font(.subheadline).foregroundStyle(Palette.inkSecondary)
             if session.isSimulated, showsSimulated { StatusChip(text: "Simulated", symbol: "waveform.path", tone: .caution) }

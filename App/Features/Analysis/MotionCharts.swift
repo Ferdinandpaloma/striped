@@ -73,10 +73,10 @@ private struct PlayheadLine: View {
         GeometryReader { geometry in
             if let anchor = proxy.plotFrame, let x = proxy.position(forX: playhead.time) {
                 let frame = geometry[anchor]
-                Rectangle().fill(Palette.persimmon).frame(width: 1.5, height: frame.height)
+                Rectangle().fill(Palette.downswing).frame(width: 1.5, height: frame.height)
                     .position(x: frame.minX + x, y: frame.midY)
                 if let value = points.value(at: playhead.time), let y = proxy.position(forY: value) {
-                    Circle().fill(Palette.persimmon).stroke(Palette.card, lineWidth: 2).frame(width: 11, height: 11)
+                    Circle().fill(Palette.downswing).stroke(Palette.card, lineWidth: 2).frame(width: 11, height: 11)
                         .position(x: frame.minX + x, y: frame.minY + y)
                 }
             }
@@ -107,8 +107,8 @@ struct PhaseScrubber: View {
             HStack(spacing: 12) {
                 Button { playhead.toggle(over: span) } label: {
                     Image(systemName: playhead.isPlaying ? "pause.fill" : "play.fill").font(.title3)
-                        .foregroundStyle(Palette.onPersimmon).frame(width: 48, height: 48)
-                        .background(Palette.persimmon, in: .circle)
+                        .foregroundStyle(Palette.onAccent).frame(width: 48, height: 48)
+                        .background(Palette.accent, in: .circle)
                 }
                 .accessibilityLabel(playhead.isPlaying ? "Pause" : "Play at quarter speed")
                 bar

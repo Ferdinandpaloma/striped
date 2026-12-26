@@ -8,7 +8,7 @@ struct Card<Content: View>: View {
         VStack(alignment: .leading, spacing: spacing) { content }
             .padding(Spacing.card)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Palette.card, in: .rect(cornerRadius: 20))
+            .background(Palette.card, in: .rect(cornerRadius: 24))
     }
 }
 
@@ -32,12 +32,12 @@ struct Page<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: spacing) { content }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 14)
                 .padding(.vertical, 12)
                 .frame(maxWidth: 700)
                 .frame(maxWidth: .infinity)
         }
-        .background(Palette.canvas.ignoresSafeArea())
+        .background(CourseBackground())
     }
 }
 
@@ -70,7 +70,7 @@ struct StatTile: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Palette.card, in: .rect(cornerRadius: 20))
+        .background(Palette.card, in: .rect(cornerRadius: 24))
         .accessibilityElement(children: .combine)
     }
 }
@@ -213,10 +213,10 @@ struct PrimaryButtonStyle: ButtonStyle {
         configuration.label
             .font(.headline)
             .multilineTextAlignment(.center)
-            .foregroundStyle(Palette.onPersimmon)
+            .foregroundStyle(Palette.onAccent)
             .padding(.vertical, 15).padding(.horizontal, 18)
             .frame(maxWidth: .infinity, minHeight: 52)
-            .background(Palette.persimmon.opacity(configuration.isPressed ? 0.8 : 1), in: .rect(cornerRadius: 12))
+            .background(Palette.accent.opacity(configuration.isPressed ? 0.8 : 1), in: .capsule)
             .opacity(isEnabled ? 1 : 0.45)
     }
 }
@@ -230,8 +230,8 @@ struct SecondaryButtonStyle: ButtonStyle {
             .foregroundStyle(Palette.ink)
             .padding(.vertical, 13).padding(.horizontal, 18)
             .frame(maxWidth: .infinity, minHeight: 50)
-            .background(Palette.card.opacity(configuration.isPressed ? 0.6 : 1), in: .rect(cornerRadius: 12))
-            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line) }
+            .background(Palette.card.opacity(configuration.isPressed ? 0.6 : 1), in: .capsule)
+            .overlay { Capsule().strokeBorder(Palette.line) }
             .opacity(isEnabled ? 1 : 0.45)
     }
 }

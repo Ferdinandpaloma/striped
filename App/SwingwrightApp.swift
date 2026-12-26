@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 #if DEBUG
 import SwingAnalytics
 import SwingAudio
@@ -12,10 +11,7 @@ import SwingStore
 struct SwingwrightApp: App {
     @State private var launch = Launch()
 
-    init() {
-        let base = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .largeTitle).addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: UIFont.Weight.semibold]])
-        UINavigationBar.appearance().largeTitleTextAttributes = [.font: UIFont(descriptor: base.withDesign(.serif) ?? base, size: 0), .foregroundColor: UIColor(Palette.ink)]
-    }
+    init() { Typography.register() }
 
     var body: some Scene {
         WindowGroup {
@@ -31,7 +27,7 @@ struct SwingwrightApp: App {
                     RecoveryView(message: error.localizedDescription) { launch.retry() }
                 }
             }
-            .tint(Palette.persimmon)
+            .tint(Palette.accent)
         }
     }
 }
@@ -83,7 +79,7 @@ struct RecoveryView: View {
         Page {
             VStack(alignment: .leading, spacing: 12) {
                 Image(systemName: "externaldrive.badge.exclamationmark").font(.largeTitle)
-                    .foregroundStyle(Palette.persimmon).accessibilityHidden(true)
+                    .foregroundStyle(Palette.accent).accessibilityHidden(true)
                 Text("Your swing library could not be opened").font(.figureLarge).foregroundStyle(Palette.ink)
                 Text("Your recordings have not been deleted. This usually happens when the iPhone is out of storage or was locked during an update.")
                     .foregroundStyle(Palette.inkSecondary)

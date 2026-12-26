@@ -424,7 +424,7 @@ public struct CoachingEngine: Coaching {
         let uncertain = swings.filter { $0.confidence < 0.4 }.count
         guard uncertain >= configuration.minimumSwings, 2 * uncertain >= swings.count else { return [] }
         return [Finding(rule: "data.lowConfidence", severity: .info, weight: 1.5, title: "Many swings were hard to read",
-                        explanation: "Check which wrist and pocket are chosen in Settings, then calibrate your sensors in your address position.",
+                        explanation: "Check which wrist and pocket are chosen in Profile, then calibrate your sensors in your address position.",
                         evidence: "\(uncertain) of \(swings.count) swings were detected with low confidence.", confidence: 0.8)]
     }
 
