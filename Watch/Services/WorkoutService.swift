@@ -12,9 +12,14 @@ final class WorkoutService: NSObject {
     private let store = HKHealthStore()
     private var session: HKWorkoutSession?
     private var builder: HKLiveWorkoutBuilder?
+    private var request: Task<Void, Never>?
 
     var isActive: Bool { session != nil }
-    var isPaused: Bool { session?.state == .paused }
+    /// The golfer has not answered the permission request yet.
+    var needsPermission: Bool {
+        HKHealthStore.isHealthDataAvailable() && store.authorizationStatus(for: .workoutType()) == .notDetermined
+    }
+    var isDenied: Bool { store.authorizationStatus(for: .workoutType()) == .sharingDenied }
 
     static var configuration: HKWorkoutConfiguration {
         let configuration = HKWorkoutConfiguration()
@@ -23,11 +28,13 @@ final class WorkoutService: NSObject {
         return configuration
     }
 
-    /// Asks once; the system shows nothing on later calls.
+    /// Returns when the golfer has answered; the system shows nothing on later calls.
     func requestPermission() async {
-        guard HKHealthStore.isHealthDataAvailable(),
-              store.authorizationStatus(for: .workoutType()) == .notDetermined else { return }
-        try? await store.requestAuthorization(toShare: [.workoutType()], read: [])
+        guard needsPermission else { return }
+        let running = request ?? Task { try? await store.requestAuthorization(toShare: [.workoutType()], read: []) }
+        request = running
+        await running.value
+        request = nil
     }
 
     /// Returns false when recording has to do without a workout.

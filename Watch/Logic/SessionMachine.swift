@@ -169,8 +169,21 @@ struct SessionMachine: Sendable {
 enum SessionPolicy {
     /// A forgotten session ends itself after this long without a swing, protecting the battery.
     static let autoStopInterval: TimeInterval = 20 * 60
+    /// A paused session keeps its workout running, so a forgotten pause ends too.
+    static let pausedStopInterval: TimeInterval = 60 * 60
     /// After the iPhone launches this app, how long to hold the workout open for its start command.
     static let remoteLaunchGrace: TimeInterval = 20
+    /// Wait before repeating a command that failed although the iPhone looked reachable.
+    static let commandRetryDelay: TimeInterval = 3
+
+    /// `lastActivity` is the latest swing, start, pause or resume.
+    static func shouldStop(_ phase: SessionMachine.Phase, lastActivity: Date, now: Date) -> Bool {
+        switch phase {
+        case .recording: now.timeIntervalSince(lastActivity) > autoStopInterval
+        case .paused: now.timeIntervalSince(lastActivity) > pausedStopInterval
+        case .idle, .starting, .stopping: false
+        }
+    }
 }
 
 /// Golfer preferences last received from the iPhone, used for sessions started on the wrist.
@@ -198,12 +211,15 @@ struct WatchPreferences: Codable, Sendable, Equatable {
             settings.detectionSensitivity = latest.detectionSensitivity
             settings.audio.hapticsEnabled = latest.hapticsEnabled
             settings.saveWorkouts = latest.saveWorkout
+            settings.detectorTuning = latest.detectorTuning ?? [:]
         }
         return settings
     }
 
     func makeConfig(club: Club, date: Date, id: UUID = UUID()) -> WatchSessionConfig {
-        WatchSessionConfig(sessionID: id, startDate: date, club: club, settings: settings(for: club))
+        var config = WatchSessionConfig(sessionID: id, startDate: date, club: club, settings: settings(for: club))
+        config.goalTitle = latest?.goalTitle
+        return config
     }
 }
 
@@ -250,6 +266,10 @@ struct SwingTally: Sendable, Equatable {
     private(set) var confirmed: Int
     private(set) var tempo: Double?
     private(set) var isOnTarget: Bool?
+    /// Shape of the latest swing. Only the iPhone works it out, so it is nil until its result arrives.
+    private(set) var path: PathSketch?
+    /// Progress as the iPhone last reported it.
+    private(set) var goal: GoalProgress?
     private(set) var lastSwing: Date?
     /// Local detections the iPhone has not reported yet.
     private var unconfirmed: [Date] = []
@@ -270,6 +290,7 @@ struct SwingTally: Sendable, Equatable {
         unconfirmed.append(now)
         self.tempo = tempo
         self.isOnTarget = isOnTarget
+        path = nil
         lastSwing = now
         return true
     }
@@ -286,10 +307,41 @@ struct SwingTally: Sendable, Equatable {
         if unconfirmed.isEmpty {
             tempo = summary.tempoRatio
             isOnTarget = summary.isOnTarget
+            path = summary.path
         }
+        goal = summary.goal
         guard new > matched else { return false }
         early.append(contentsOf: repeatElement(now, count: new - matched))
         lastSwing = now
         return true
+    }
+}
+
+/// How a swing went, for haptics and symbols.
+enum SwingVerdict: Sendable, Equatable {
+    /// Without a tempo there is nothing to judge.
+    case counted, onTarget, offTarget
+    init(isOnTarget: Bool?) { self = isOnTarget.map { $0 ? .onTarget : .offTarget } ?? .counted }
+}
+
+/// The one thing the golfer should know about the recording or the link, most important first.
+enum WatchNotice: Sendable, Equatable {
+    case motionDenied, noMotion
+    /// No workout permission: recording pauses whenever the wrist drops.
+    case wristMustStayRaised
+    case savingOnWatch
+    case sending(Int)
+
+    /// One or two batches are always in transit while recording.
+    static let batchesInTransit = 2
+
+    init?(isRecording: Bool, isMotionDenied: Bool, isMotionMissing: Bool, recordsOnlyWhileAwake: Bool,
+          isPhoneReachable: Bool, pendingCount: Int) {
+        if isMotionDenied { self = .motionDenied }
+        else if isRecording, isMotionMissing { self = .noMotion }
+        else if recordsOnlyWhileAwake { self = .wristMustStayRaised }
+        else if isRecording, !isPhoneReachable { self = .savingOnWatch }
+        else if pendingCount > (isRecording ? Self.batchesInTransit : 0) { self = .sending(pendingCount) }
+        else { return nil }
     }
 }

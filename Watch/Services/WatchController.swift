@@ -18,6 +18,8 @@ final class WatchController {
     private(set) var sampleRate: Double?
     /// True when nothing keeps the app alive with the wrist down.
     private(set) var recordsOnlyWhileAwake = false
+    /// Recording, but Core Motion delivers nothing.
+    private(set) var isMotionMissing = false
     private(set) var isSimulatedSession = false
     /// User-presentable; cleared by the UI.
     var alertMessage: String?
@@ -28,8 +30,15 @@ final class WatchController {
     let isSimulationAvailable: Bool
     /// The iPhone is recording a few seconds of stillness at address.
     var isCalibrating: Bool { phase != .idle && config?.isCalibration == true }
+    var notice: WatchNotice? {
+        guard !isSimulatedSession else { return nil }
+        return WatchNotice(isRecording: phase == .recording || phase == .paused, isMotionDenied: MotionRecorder.isDenied,
+                           isMotionMissing: isMotionMissing, recordsOnlyWhileAwake: recordsOnlyWhileAwake || (phase == .idle && isMotionAvailable && isWorkoutDenied),
+                           isPhoneReachable: isPhoneReachable, pendingCount: pendingCount)
+    }
     var canStart: Bool { phase == .idle && (isMotionAvailable || (useSimulation && isSimulationAvailable)) }
 
+    private var isWorkoutDenied = false
     @ObservationIgnored private var machine = SessionMachine()
     @ObservationIgnored private var preferences: WatchPreferences
     @ObservationIgnored private var commands = CommandQueue()
@@ -40,16 +49,20 @@ final class WatchController {
     @ObservationIgnored private let outbox: Outbox
     @ObservationIgnored private let pendingUpdates: AsyncStream<Int>
     @ObservationIgnored private var simulated: (any MotionSource)?
+    /// Latest start, pause or resume.
+    @ObservationIgnored private var phaseChanged = Date()
     @ObservationIgnored private var isDraining = false
     @ObservationIgnored private var consumer: Task<Void, Never>?
     @ObservationIgnored private var heartbeat: Task<Void, Never>?
     @ObservationIgnored private var remoteLaunchTimeout: Task<Void, Never>?
+    @ObservationIgnored private var commandRetry: Task<Void, Never>?
     @ObservationIgnored private var effectChain: Task<Void, Never>?
     @ObservationIgnored private var isLaunched = false
     @ObservationIgnored private let stateFile: URL
 
     private static let preferencesKey = "watchPreferences"
     private static let motionDenied = "Motion access is off. Turn it on in Settings › Privacy & Security › Motion & Fitness."
+    private static let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
     private static let clockKey = "motionClockIsContinuous"
 
     private init() {
@@ -80,6 +93,8 @@ final class WatchController {
         WKInterfaceDevice.current().isBatteryMonitoringEnabled = true
         workout.onLost = { [weak self] in self?.workoutLost() }
         workout.onPauseToggleRequest = { [weak self] in self?.togglePause() }
+        recorder.onStall = { [weak self] in self?.isMotionMissing = true }
+        isWorkoutDenied = workout.isDenied
         observe()
         link.activate()
         Task {
@@ -99,7 +114,25 @@ final class WatchController {
     func requestPermissions() async {
         guard isMotionAvailable else { return }
         await workout.requestPermission()
+        isWorkoutDenied = workout.isDenied
+        await attachWorkout()
     }
+
+    /// Permission can arrive while a session is already recording.
+    private func attachWorkout() async {
+        guard [.starting, .recording, .paused].contains(phase), !isSimulatedSession, recordsOnlyWhileAwake, let id = machine.config?.sessionID,
+              await workout.start(at: Date()) else { return }
+        // Starting takes a moment; the session may be over by now.
+        guard machine.config?.sessionID == id, phase != .stopping else {
+            if phase == .idle { await workout.end(save: false) }
+            return
+        }
+        recordsOnlyWhileAwake = false
+        if phase == .paused { workout.pause() } else { recorder.switchToBatched() }
+    }
+
+    /// Called when the app becomes active, since access can change in Settings.
+    func refreshPermissions() { isWorkoutDenied = workout.isDenied }
 
     /// The iPhone opened this app through HealthKit. The workout keeps the app running until the start command arrives.
     func launchedByPhone() {
@@ -166,7 +199,7 @@ final class WatchController {
         case .reachability(let reachable):
             isPhoneReachable = reachable
             guard reachable else { return }
-            for command in commands.drain() { send(command) }
+            sendQueuedCommands()
             sendStatus()
             Task { await outbox.connectionRestored() }
         case .context(let config):
@@ -205,6 +238,7 @@ final class WatchController {
             if tally.detectedLocally(tempo: tempo, isOnTarget: onTarget, at: Date()) { playSwingHaptic(onTarget: onTarget) }
         case .rate(let rate):
             sampleRate = rate
+            isMotionMissing = false
         case .clock(let clock):
             guard !isSimulatedSession else { return }
             link.setClock(clock)
@@ -259,6 +293,7 @@ final class WatchController {
         timer = ActiveTimer()
         sampleRate = nil
         recordsOnlyWhileAwake = false
+        isMotionMissing = false
         if isSimulatedSession {
             await engine.begin(config, firstSequence: 0, outbox: nil)
             guard await startSimulation(config) else {
@@ -267,8 +302,9 @@ final class WatchController {
                 return
             }
         } else {
-            await workout.requestPermission()
+            // An unanswered permission request must not hold up recording; the workout joins once it is allowed.
             recordsOnlyWhileAwake = !(await workout.start(at: Date()))
+            if workout.needsPermission { Task { await requestPermissions() } }
             do { try await outbox.open(config) } catch {
                 alertMessage = "This watch cannot store the recording. \(error.localizedDescription)"
                 await workout.end(save: false)
@@ -308,6 +344,8 @@ final class WatchController {
         isDraining = true
         defer { isDraining = false }
         timer.pause(at: Date())
+        phaseChanged = Date()
+        isMotionMissing = false
         if let simulated {
             await simulated.pause()
         } else {
@@ -319,7 +357,7 @@ final class WatchController {
         await engine.flush()
         await waitForDelivery()
         sampleRate = nil
-        play(.click)
+        play(.stop)
         await saveState()
     }
 
@@ -333,6 +371,7 @@ final class WatchController {
     }
 
     private func resumeRecording() {
+        phaseChanged = Date()
         timer.run(at: Date())
         if let simulated {
             Task { await simulated.resume() }
@@ -340,7 +379,7 @@ final class WatchController {
             workout.resume()
             startSensors()
         }
-        play(.click)
+        play(.start)
         Task { await saveState() }
     }
 
@@ -369,6 +408,7 @@ final class WatchController {
         }
         clearState()
         sampleRate = nil
+        isMotionMissing = false
         recordsOnlyWhileAwake = false
         play(.stop)
         dispatch(.didStop)
@@ -381,6 +421,7 @@ final class WatchController {
     }
 
     private func startHeartbeat() {
+        phaseChanged = Date()
         heartbeat?.cancel()
         heartbeat = Task { [weak self] in
             while !Task.isCancelled {
@@ -389,8 +430,8 @@ final class WatchController {
                 await self.saveState()
                 // The iPhone takes a paused status as "everything is delivered".
                 if !self.isDraining { self.sendStatus() }
-                let lastActivity = max(self.tally.lastSwing ?? .distantPast, self.timer.runningSince ?? .distantPast)
-                if self.phase == .recording, Date().timeIntervalSince(lastActivity) > SessionPolicy.autoStopInterval {
+                let lastActivity = max(self.tally.lastSwing ?? .distantPast, self.phaseChanged)
+                if SessionPolicy.shouldStop(self.phase, lastActivity: lastActivity, now: Date()) {
                     self.dispatch(.stop(nil, .local))
                 }
             }
@@ -430,7 +471,21 @@ final class WatchController {
 
     private func send(_ message: LinkMessage) {
         link.send(message) { [weak self] in
-            Task { @MainActor in self?.commands.add(message) }
+            Task { @MainActor in self?.keepForLater(message) }
+        }
+    }
+
+    private func sendQueuedCommands() { for command in commands.drain() { send(command) } }
+
+    /// A message can fail while the iPhone still counts as reachable, and then no reachability change follows.
+    private func keepForLater(_ message: LinkMessage) {
+        commands.add(message)
+        guard commandRetry == nil, !commands.commands.isEmpty else { return }
+        commandRetry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(SessionPolicy.commandRetryDelay))
+            guard let self else { return }
+            self.commandRetry = nil
+            if self.link.isReachable { self.sendQueuedCommands() }
         }
     }
 
@@ -440,12 +495,20 @@ final class WatchController {
         link.send(.status(WatchStatus(
             phase: isSimulatedSession ? .idle : machine.linkPhase, sessionID: isSimulatedSession ? nil : machine.linkSessionID,
             sampleRate: sampleRate ?? 0, batteryLevel: battery >= 0 ? Double(battery) : nil,
-            pendingBatches: pendingCount, club: isSimulatedSession ? nil : machine.config?.club)))
+            pendingBatches: pendingCount, club: isSimulatedSession ? nil : machine.config?.club,
+            appVersion: Self.appVersion)))
     }
 
     // MARK: Haptics
 
-    private func playSwingHaptic(onTarget: Bool?) { play(onTarget == false ? .directionDown : .success) }
+    /// Three patterns that feel different without looking: a single tap, a rising one and a falling one.
+    private func playSwingHaptic(onTarget: Bool?) {
+        switch SwingVerdict(isOnTarget: onTarget) {
+        case .counted: play(.click)
+        case .onTarget: play(.success)
+        case .offTarget: play(.directionDown)
+        }
+    }
 
     private func play(_ haptic: WKHapticType) {
         guard config?.hapticsEnabled ?? true else { return }
