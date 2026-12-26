@@ -15,48 +15,50 @@ struct HomeView: View {
             Page {
                 if controller.settings.useSimulatedSensors { SimulatedBanner() }
                 startCard
+                GoalCard()
                 VStack(alignment: .leading, spacing: 12) {
                     SectionHeading("Sensors")
-                    DeviceList()
-                    if controller.settings.useSimulatedSensors == false, controller.devices.values.allSatisfy({ !$0.state.isUsable }) {
-                        Text("No sensors are ready. You can still explore the app: turn on simulated sensors in Settings.")
-                            .font(.subheadline).foregroundStyle(Palette.inkSecondary)
-                    }
-                    NavigationLink("Manage sensors", value: HomeRoute.devices).font(.headline).frame(minHeight: 44)
+                    ReadinessCard()
                 }
                 if let error = library.loadError {
                     EmptyNote(title: "Sessions could not be loaded", message: error, symbol: "exclamationmark.triangle")
                 } else if let latest = sessions.first(where: { $0.endDate != nil && !$0.swings.isEmpty }) {
                     latestSession(latest)
                     summary
-                    recentSwings(latest)
                 } else if library.isLoaded {
                     EmptyNote(title: "No swings yet", message: "After your first session, your tempo, consistency and progress show up here.", symbol: "figure.golf")
+                    if !controller.settings.useSimulatedSensors, controller.devices.values.allSatisfy({ !$0.state.isUsable }) {
+                        Button("Explore with simulated sensors") { controller.setSimulated(true) }.buttonStyle(SecondaryButtonStyle())
+                    }
                 }
+                drillsLink
             }
             .navigationTitle("Swingwright")
             .appDestinations()
-            .navigationDestination(for: HomeRoute.self) { _ in DevicesView() }
             #if DEBUG
             .onAppear(perform: openRequestedScreen)
             #endif
         }
     }
 
-    private enum HomeRoute: Hashable { case devices }
-
     #if DEBUG
     @State private var hasOpened = false
     private func openRequestedScreen() {
-        guard !hasOpened, let session = library.sessions.first(where: { !$0.swings.isEmpty }) else { return }
+        guard !hasOpened else { return }
         hasOpened = true
+        if LaunchOptions.has("-openGoal") { path.append(GoalLink()) }
+        if LaunchOptions.has("-openDrills") { path.append(DrillLibraryLink()) }
+        if LaunchOptions.has("-openDrill"), let drill = controller.drills.first { path.append(DrillLink(drill: drill)) }
+        if LaunchOptions.has("-openMeasurement") { path.append(MeasurementLink(kind: .tempoRatio, scope: .club(.iron))) }
+        if LaunchOptions.has("-openCamera") { path.append(CameraLink()) }
+        if LaunchOptions.has("-openCalibration") { path.append(DeviceLink(source: .phone)) }
+        if LaunchOptions.has("-openDevices") { path.append(DevicesLink()) }
+        guard let session = library.sessions.first(where: { !$0.swings.isEmpty }) else { return }
         if LaunchOptions.has("-openLatestSession") { path.append(SessionLink(id: session.id)) }
         if LaunchOptions.has("-openLatestSwing"), let swing = session.swings.last { path.append(swing.link) }
         if LaunchOptions.has("-openCompare"), session.swings.count > 1 {
             path.append(CompareLink(first: session.swings[session.swings.count - 1].link, second: session.swings[0].link))
         }
-        if LaunchOptions.has("-openCamera") { path.append(CameraLink()) }
-        if LaunchOptions.has("-openDevices") { path.append(HomeRoute.devices) }
     }
     #endif
 
@@ -80,20 +82,31 @@ struct HomeView: View {
         .background(Palette.slate, in: .rect(cornerRadius: 16))
     }
 
+    /// The session, the one thing to work on, and its drill.
     private func latestSession(_ session: SessionRecord) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeading("Latest session")
-            NavigationLink(value: SessionLink(id: session.id)) {
-                Card {
-                    SessionRow(session: session)
-                    if let focus = session.insights.first(where: { $0.severity == .attention }) ?? session.insights.first {
-                        Divider().overlay(Palette.line)
-                        Text("Work on next").font(.caption).foregroundStyle(Palette.inkSecondary)
+            Card(spacing: 14) {
+                NavigationLink(value: SessionLink(id: session.id)) {
+                    HStack {
+                        SessionRow(session: session, showsSimulated: false)
+                        Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.inkSecondary).accessibilityHidden(true)
+                    }
+                }
+                .buttonStyle(.plain)
+                if let focus = session.insights.first(where: { $0.severity == .attention }) ?? session.insights.first {
+                    Divider().overlay(Palette.line)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(focus.severity == .attention ? "Work on this next" : "How it went").font(.subheadline).foregroundStyle(Palette.inkSecondary)
                         Text(focus.title).font(.headline).foregroundStyle(Palette.ink)
+                    }
+                    .accessibilityElement(children: .combine)
+                    if let drill = focus.drill {
+                        NavigationLink(value: DrillLink(drill: drill)) { DrillRow(drill: drill) }
+                            .buttonStyle(.plain).background(Palette.inset, in: .rect(cornerRadius: 12))
                     }
                 }
             }
-            .buttonStyle(.plain)
         }
     }
 
@@ -117,17 +130,28 @@ struct HomeView: View {
                 Card {
                     Text("Tempo with \(router.club.displayName.lowercased())").font(.cardHeading)
                     TrendChart(kind: .tempoRatio, points: points,
-                               targetRange: (target.tempoRatio - target.tempoTolerance)...(target.tempoRatio + target.tempoTolerance))
+                               target: MetricTarget.tempo.range(target))
                 }
             }
         }
     }
 
-    private func recentSwings(_ session: SessionRecord) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionHeading("Recent swings")
-            SwingList(swings: Array(session.swings.suffix(5).reversed()), showsClub: true)
+    private var drillsLink: some View {
+        NavigationLink(value: DrillLibraryLink()) {
+            Card {
+                HStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Drills").font(.cardHeading).foregroundStyle(Palette.ink)
+                        Text("Browse by stroke and by what they train.").font(.subheadline).foregroundStyle(Palette.inkSecondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.inkSecondary).accessibilityHidden(true)
+                }
+            }
+            .multilineTextAlignment(.leading)
         }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
     }
 }
 

@@ -6,8 +6,10 @@ import SwingSession
 
 struct PracticeView: View {
     @Environment(PracticeController.self) private var controller
+    @Environment(Router.self) private var router
     var body: some View {
-        NavigationStack {
+        @Bindable var router = router
+        NavigationStack(path: $router.practicePath) {
             Group {
                 if controller.isActive { LivePracticeView() } else { PracticeSetupView() }
             }
@@ -29,17 +31,18 @@ struct PracticeSetupView: View {
             if controller.settings.useSimulatedSensors { SimulatedBanner() }
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeading("Club")
-                ClubPicker(selection: $router.club)
+                ChipPicker("Club", selection: $router.club, options: Club.allCases.map { ($0, $0.displayName) })
                 Text("Target tempo \(Format.ratio(target.tempoRatio)), give or take \(String(format: "%.1f", target.tempoTolerance))")
                     .font(.subheadline).foregroundStyle(Palette.inkSecondary)
             }
             WristSensorNotice(club: router.club)
+            ActiveDrillCard()
             Button("Start practice") { Task { await controller.start(club: router.club) } }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(controller.state != .idle)
             VStack(alignment: .leading, spacing: 12) {
-                SectionHeading("Sensors", detail: "You can start with any one of these. More sensors give you more readings.")
-                DeviceList()
+                SectionHeading("Sensors", detail: "Any one is enough to start. More sensors measure more.")
+                ReadinessCard()
             }
             MetronomeCard()
             NavigationLink(value: CameraLink()) {
@@ -73,43 +76,31 @@ struct WristSensorNotice: View {
     }
 }
 
-struct ClubPicker: View {
-    @Binding var selection: Club
-    var body: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                ForEach(Club.allCases) { club in
-                    let isSelected = club == selection
-                    Button(club.displayName) { selection = club }
-                        .font(.headline)
-                        .foregroundStyle(isSelected ? Palette.card : Palette.ink)
-                        .padding(.horizontal, 16).frame(minHeight: 46)
-                        .background(isSelected ? Palette.ink : Palette.card, in: .rect(cornerRadius: 10))
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(isSelected ? .isSelected : [])
-                }
-            }
-        }
-        .scrollIndicators(.hidden)
-        .scrollClipDisabled()
-        .accessibilityLabel("Club")
-    }
-}
-
 struct LivePracticeView: View {
     @Environment(PracticeController.self) private var controller
     @Environment(Router.self) private var router
     @State private var confirmsStop = false
     @State private var isPocketed = false
+    @Environment(\.verticalSizeClass) private var verticalSize
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// Landscape is too short to stack the figures and the buttons.
+    private var isSideBySide: Bool { verticalSize == .compact && !typeSize.isAccessibilitySize }
 
     var body: some View {
+        let layout = isSideBySide ? AnyLayout(HStackLayout(alignment: .top, spacing: 12)) : AnyLayout(VStackLayout(spacing: 20))
         Page(spacing: 20) {
             if controller.session?.isSimulated == true { SimulatedBanner() }
-            LiveHero()
-            controls
+            layout {
+                LiveHero()
+                controls.frame(maxWidth: isSideBySide ? 230 : .infinity)
+            }
+            GoalCard()
+            ActiveDrillCard()
+            LatestPath(swing: controller.latestSwing)
             if let club = controller.session?.club { WristSensorNotice(club: club) }
             SensorStrip()
-            LiveMetrics(swing: controller.latestSwing)
+            LiveMetrics(swing: controller.latestSwing, stroke: (controller.session?.club ?? router.club).stroke)
             if !controller.swings.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     SectionHeading("Recent swings")
@@ -148,7 +139,52 @@ struct LivePracticeView: View {
                 Button("End") { confirmsStop = true }.buttonStyle(SecondaryButtonStyle())
             }
             .disabled(controller.state != .recording && controller.state != .paused)
-            Button("Lock screen for my pocket", systemImage: "lock") { isPocketed = true }.font(.headline).frame(minHeight: 44)
+            if isSideBySide { extras } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { extras }
+                    VStack(spacing: 10) { extras }
+                }
+            }
+            if missed > 0 {
+                Text("\(missed == 1 ? "1 missed swing" : "\(missed) missed swings") noted at that point in your recording.")
+                    .font(.subheadline).foregroundStyle(Palette.inkSecondary)
+            }
+        }
+    }
+
+    private var missed: Int { controller.session?.events?.count { $0.kind == .flaggedMissed } ?? 0 }
+
+    @ViewBuilder private var extras: some View {
+        Button("Missed a swing") {
+            Task {
+                await controller.flagMissedSwing()
+                UIAccessibility.post(notification: .announcement, argument: "Missed swing noted")
+            }
+        }
+        .buttonStyle(SecondaryButtonStyle())
+        .disabled(controller.state != .recording && controller.state != .paused)
+        .sensoryFeedback(.success, trigger: missed)
+        .accessibilityHint("Marks a swing that was not counted")
+        Button("Pocket lock") { isPocketed = true }
+            .buttonStyle(SecondaryButtonStyle())
+            .accessibilityHint("Ignores touches while your iPhone is in a pocket")
+    }
+}
+
+/// Shape of the latest swing, and how even it was for short strokes.
+private struct LatestPath: View {
+    let swing: SwingRecord?
+    @Environment(PracticeController.self) private var controller
+
+    var body: some View {
+        if let swing, let path = swing.path {
+            Card(spacing: 12) {
+                Text("Latest hand path").font(.cardHeading).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
+                HandTraceView(trace: HandTrace(path, handedness: controller.settings.handedness)).frame(height: 150)
+                    .frame(maxWidth: .infinity).background(Palette.inset, in: .rect(cornerRadius: 10))
+                Text("Estimated shape from the front.").font(.caption).foregroundStyle(Palette.inkSecondary)
+                if swing.club.stroke != .full, let balance = swing.metric(.strokeBalance) { StrokeBalanceView(balance: balance) }
+            }
         }
     }
 }
@@ -156,6 +192,8 @@ struct LivePracticeView: View {
 /// The part of the screen meant to be read from address: last tempo, swing count, time and phase.
 private struct LiveHero: View {
     @Environment(PracticeController.self) private var controller
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.verticalSizeClass) private var verticalSize
     @ScaledMetric(relativeTo: .largeTitle) private var tempoSize = 120.0
 
     var body: some View {
@@ -174,11 +212,11 @@ private struct LiveHero: View {
             .font(.headline).foregroundStyle(Palette.onSlateSecondary)
 
             Text(tempo.map(Format.ratio) ?? (swing == nil ? "Ready" : "No tempo"))
-                .font(.system(size: min(tempoSize, 170), weight: .bold).width(.condensed)).monospacedDigit()
+                .font(.system(size: min(tempoSize, verticalSize == .compact ? 90 : 170), weight: .bold).width(.condensed)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.4)
                 .foregroundStyle(Palette.onSlate)
                 .contentTransition(.numericText())
-                .animation(.snappy, value: tempo)
+                .animation(reduceMotion ? nil : .snappy, value: tempo)
                 .accessibilityLabel(tempo.map { "Last tempo \(Format.spokenRatio($0))" } ?? "No tempo yet")
             if let swing {
                 TempoBar(backswing: swing.timeline.backswingDuration, downswing: swing.timeline.downswingDuration, height: 14,
@@ -190,6 +228,9 @@ private struct LiveHero: View {
             }
             .font(.title3.weight(.semibold))
             .padding(.top, 2)
+            if let label = controller.nextLabel {
+                Label("Next: \(label)", systemImage: "waveform").font(.headline).foregroundStyle(Palette.onSlate)
+            }
         }
         .padding(18)
         .background(Palette.slate, in: .rect(cornerRadius: 16))
@@ -271,11 +312,15 @@ private struct SensorStrip: View {
 /// Key numbers from the latest swing. Missing sensors are named instead of shown as zero.
 private struct LiveMetrics: View {
     let swing: SwingRecord?
-    private static let kinds: [MetricKind] = [.backswingDuration, .downswingDuration, .hipTurnBackswing, .headYawRange]
+    let stroke: StrokeType
+
+    private var kinds: [MetricKind] {
+        [.backswingDuration, .downswingDuration] + (stroke == .full ? [.hipTurnBackswing, .headYawRange] : [.strokeBalance, .headPeakRotationAtImpact])
+    }
 
     var body: some View {
         TileGrid {
-            ForEach(Self.kinds) { kind in
+            ForEach(kinds) { kind in
                 let metric = swing?.metric(kind)
                 StatTile(label: kind.displayName, value: metric.map { kind.formatted($0.value) },
                          missing: swing == nil ? "–" : "No data", note: note(kind, metric))
@@ -326,83 +371,6 @@ struct PocketModeView: View {
         // Turns the display off entirely while the sensor is covered, on iPhones that support it.
         .onAppear { UIDevice.current.isProximityMonitoringEnabled = true }
         .onDisappear { UIDevice.current.isProximityMonitoringEnabled = false }
-    }
-}
-
-struct MetronomeCard: View {
-    @Environment(PracticeController.self) private var controller
-    @Environment(Metronome.self) private var metronome
-    @State private var isExpanded = false
-
-    var body: some View {
-        @Bindable var controller = controller
-        let settings = controller.settings.metronome
-        Card {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Tempo metronome").font(.cardHeading).accessibilityAddTraits(.isHeader)
-                    Text("\(Format.ratio(settings.ratio)) in \(Format.seconds(settings.swingDuration))")
-                        .font(.subheadline).monospacedDigit().foregroundStyle(Palette.inkSecondary)
-                }
-                Spacer()
-                Button { toggle() } label: {
-                    Image(systemName: metronome.isRunning ? "stop.fill" : "play.fill").font(.title3)
-                        .foregroundStyle(Palette.onPersimmon).frame(width: 52, height: 52)
-                        .background(Palette.persimmon, in: .circle)
-                }
-                .accessibilityLabel(metronome.isRunning ? "Stop metronome" : "Start metronome")
-            }
-            HStack(spacing: 8) {
-                beat("Takeaway", .takeaway); beat("Top", .top); beat("Impact", .impact)
-            }
-            .accessibilityHidden(true)
-            DisclosureGroup("Adjust", isExpanded: $isExpanded) { MetronomeControls(settings: $controller.settings.metronome).padding(.top, 8) }
-                .font(.headline)
-        }
-        .onChange(of: settings) { _, new in
-            if metronome.isRunning { metronome.start(new, volume: controller.settings.audio.volume) }
-        }
-    }
-
-    private func toggle() {
-        if metronome.isRunning { metronome.stop() } else {
-            metronome.start(controller.settings.metronome, volume: controller.settings.audio.volume)
-        }
-    }
-
-    private func beat(_ name: String, _ beat: Metronome.Beat) -> some View {
-        let isOn = metronome.isRunning && metronome.lastBeat == beat
-        return Text(name).font(.caption).lineLimit(1).minimumScaleFactor(0.7)
-            .foregroundStyle(isOn ? Palette.card : Palette.inkSecondary)
-            .frame(maxWidth: .infinity).padding(.vertical, 6)
-            .background(isOn ? Palette.ink : Palette.inset, in: .rect(cornerRadius: 6))
-    }
-}
-
-struct MetronomeControls: View {
-    @Binding var settings: MetronomeSettings
-    var body: some View {
-        VStack(spacing: 14) {
-            ValueSlider(title: "Ratio", value: $settings.ratio, range: 1.5...4, step: 0.1, text: Format.ratio(settings.ratio))
-            ValueSlider(title: "Takeaway to impact", value: $settings.swingDuration, range: 0.6...2, step: 0.05, text: Format.seconds(settings.swingDuration))
-            ValueSlider(title: "Rest between swings", value: $settings.restDuration, range: 0.5...8, step: 0.5, text: String(format: "%.1f s", settings.restDuration))
-        }
-        .font(.body)
-    }
-}
-
-struct ValueSlider: View {
-    let title: String
-    @Binding var value: Double
-    let range: ClosedRange<Double>
-    let step: Double
-    let text: String
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack { Text(title); Spacer(); Text(text).monospacedDigit().foregroundStyle(Palette.inkSecondary) }
-                .accessibilityHidden(true)
-            Slider(value: $value, in: range, step: step).accessibilityLabel(title).accessibilityValue(text)
-        }
     }
 }
 

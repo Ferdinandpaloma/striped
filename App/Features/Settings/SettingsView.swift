@@ -4,10 +4,12 @@ import SwingSensors
 import SwingSession
 
 struct SettingsView: View {
-    private enum Route: Hashable { case targets, audio, metronome, sensors, export, privacy }
+    private enum Route: Hashable { case targets, audio, sensors, export, backup, privacy }
     @Environment(PracticeController.self) private var controller
+    @Environment(Router.self) private var router
     @State private var confirmsErase = false
-    @State private var path = LaunchOptions.has("-export") ? NavigationPath([Route.export]) : NavigationPath()
+    @State private var path = LaunchOptions.has("-export") ? NavigationPath([Route.export]) : LaunchOptions.has("-openBackup") ? NavigationPath([Route.backup])
+        : LaunchOptions.has("-openAudio") ? NavigationPath([Route.audio]) : NavigationPath()
 
     var body: some View {
         @Bindable var controller = controller
@@ -24,7 +26,6 @@ struct SettingsView: View {
                 Section(heading: "Practice") {
                     NavigationLink("Targets for each club", value: Route.targets)
                     NavigationLink("Sounds and speech", value: Route.audio)
-                    NavigationLink("Metronome", value: Route.metronome)
                 }
                 Section {
                     VStack(alignment: .leading) {
@@ -32,25 +33,26 @@ struct SettingsView: View {
                         Slider(value: $controller.settings.detectionSensitivity, in: 0...1) { Text("Swing sensitivity") }
                             minimumValueLabel: { Text("Strict").font(.caption) } maximumValueLabel: { Text("Sensitive").font(.caption) }
                     }
-                } footer: { Text("Raise this if swings are missed. Lower it if waggles or practice moves are counted. It applies from your next session.") }
+                } footer: { ListFooter("Raise this if swings are missed. Lower it if waggles or practice moves are counted. It applies from your next session.") }
                 Section {
                     NavigationLink("Sensors and calibration", value: Route.sensors)
                     Toggle("Simulated sensors", isOn: Binding(get: { controller.settings.useSimulatedSensors }, set: controller.setSimulated))
                         .disabled(controller.isActive)
                 } header: { ListHeading("Sensors") } footer: {
-                    Text(controller.isActive ? "End your session to change this." : "Practice with generated swings and no hardware. They’re labelled and kept out of your trends.")
+                    ListFooter(controller.isActive ? "End your session to change this." : "Practice with generated swings and no hardware. They’re labelled and kept apart from your real sessions.")
                 }
                 Section {
                     Toggle("Keep raw recordings", isOn: $controller.settings.keepRawRecordings)
                     Toggle("Save sessions as workouts", isOn: $controller.settings.saveWorkouts)
+                    NavigationLink("Back up and restore", value: Route.backup)
                     NavigationLink("Export", value: Route.export)
-                } header: { ListHeading("Your data") } footer: { Text("Raw recordings draw the motion charts and use more storage. Workouts are saved to Health by your Apple Watch.") }
+                } header: { ListHeading("Your data") } footer: { ListFooter("Raw recordings draw the motion charts and use more storage. Workouts are saved to Health by your Apple Watch.") }
                 Section {
                     NavigationLink("Privacy", value: Route.privacy)
                     Button("Show setup again") { controller.settings.hasCompletedOnboarding = false }.disabled(controller.isActive)
                     Button("Delete all data", role: .destructive) { confirmsErase = true }.foregroundStyle(Palette.bad).disabled(controller.isActive)
                 } footer: {
-                    Text("Swingwright \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""). Free, with no ads or purchases.")
+                    ListFooter("Swingwright \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""). Free, with no ads or purchases.")
                 }
             }
             .navigationTitle("Settings")
@@ -59,9 +61,9 @@ struct SettingsView: View {
                 switch route {
                 case .targets: ClubTargetsView()
                 case .audio: AudioSettingsView()
-                case .metronome: MetronomeSettingsView()
                 case .sensors: DevicesView()
                 case .export: ExportView()
+                case .backup: BackupView()
                 case .privacy: PrivacyView()
                 }
             }
@@ -69,7 +71,11 @@ struct SettingsView: View {
                 Button("Delete all data", role: .destructive) {
                     BluetoothIMUManager.shared.forget(arm: .externalLeadArm)
                     BluetoothIMUManager.shared.forget(arm: .externalTrailArm)
-                    Task { await controller.deleteAllData() }
+                    Task {
+                        await controller.deleteAllData()
+                        MetronomeSettings.forgetPaces()
+                        controller.settings.metronome.follow(router.club.stroke)
+                    }
                 }
             } message: { Text("This deletes every session, recording, calibration, sensor pairing and setting on this iPhone. You can’t undo it.") }
         }
@@ -95,7 +101,7 @@ private struct ClubTargetsView: View {
                         LabeledContent(club.displayName, value: Format.ratio(controller.settings.targets(for: club).tempoRatio))
                     }
                 }
-            } footer: { Text("These start at common values. They’re yours to set, and there is no single correct tempo.") }
+            } footer: { ListFooter("These start at common values. They’re yours to set, and there is no single correct tempo.") }
         }
         .navigationTitle("Club targets")
     }
@@ -106,29 +112,20 @@ private struct ClubTargetEditor: View {
     @Environment(PracticeController.self) private var controller
 
     var body: some View {
-        let target = Binding(get: { controller.settings.targets(for: club) }, set: { controller.settings.targets[club] = $0 })
         SettingsForm {
             Section(heading: "Tempo") {
-                ValueSlider(title: "Ratio", value: target.tempoRatio, range: 1...5, step: 0.1, text: Format.ratio(target.wrappedValue.tempoRatio))
-                ValueSlider(title: "Allowed either side", value: target.tempoTolerance, range: 0.1...1, step: 0.1, text: String(format: "%.1f", target.wrappedValue.tempoTolerance))
-                ValueSlider(title: "Backswing time", value: target.backswingDuration, range: 0.3...1.6, step: 0.05, text: Format.seconds(target.wrappedValue.backswingDuration))
+                TargetControls(club: club, target: .tempo)
+                TargetControls(club: club, target: .backswing)
             }
             Section {
-                optional("Hip turn", target.hipTurnDegrees, starting: 45, range: 10...80)
-                optional("Most head rotation", target.maxHeadRotationDegrees, starting: 20, range: 2...45)
-            } header: { ListHeading("Body") } footer: { Text("Turn a target off if you don’t want feedback on it.") }
+                TargetControls(club: club, target: .hipTurn)
+                TargetControls(club: club, target: .headRotation)
+            } header: { ListHeading("Body") } footer: { ListFooter("Turn a target off if you don’t want feedback on it.") }
             Section {
                 Button("Restore defaults") { controller.settings.targets[club] = nil }.disabled(controller.settings.targets[club] == nil)
             }
         }
         .navigationTitle(club.displayName)
-    }
-
-    @ViewBuilder private func optional(_ title: String, _ value: Binding<Double?>, starting: Double, range: ClosedRange<Double>) -> some View {
-        Toggle(title, isOn: Binding(get: { value.wrappedValue != nil }, set: { value.wrappedValue = $0 ? starting : nil }))
-        if let current = value.wrappedValue {
-            ValueSlider(title: "\(title) target", value: Binding(get: { current }, set: { value.wrappedValue = $0 }), range: range, step: 1, text: String(format: "%.0f°", current))
-        }
     }
 }
 
@@ -142,8 +139,13 @@ private struct AudioSettingsView: View {
                 Toggle("Chime after each swing", isOn: $controller.settings.audio.chimeEnabled)
                 Toggle("Speak results", isOn: $controller.settings.audio.speechEnabled)
                 Toggle("Warn when off target", isOn: $controller.settings.audio.warningsEnabled)
-                Toggle("Haptics", isOn: $controller.settings.audio.hapticsEnabled)
+                Toggle("Haptic after each swing", isOn: $controller.settings.audio.hapticsEnabled)
                 ValueSlider(title: "Volume", value: $controller.settings.audio.volume, range: 0...1, step: 0.05, text: Format.percent(audio.volume * 100))
+            }
+            Section {
+                Toggle("Listen for club names", isOn: $controller.settings.audio.spokenLabelsEnabled)
+            } header: { ListHeading("Spoken club names") } footer: {
+                ListFooter("Say “seven iron” before a shot to change club and label the swing. The microphone stays on during practice, and speech is recognized on this iPhone and never saved. Some headphones play lower-quality audio while the microphone is on. It applies from your next session.")
             }
             if audio.speechEnabled {
                 Section {
@@ -155,24 +157,11 @@ private struct AudioSettingsView: View {
                             Button(kind.displayName) { controller.settings.audio.spokenMetrics.append(kind) }
                         }
                     }
-                } header: { ListHeading("Read aloud, in this order") } footer: { Text("Short lists work best between swings. A measurement is skipped when its sensor is missing.") }
+                } header: { ListHeading("Read aloud, in this order") } footer: { ListFooter("Short lists work best between swings. A measurement is skipped when its sensor is missing.") }
             }
         }
         .toolbar { if audio.speechEnabled { EditButton() } }
         .navigationTitle("Sounds and speech")
-    }
-}
-
-private struct MetronomeSettingsView: View {
-    @Environment(PracticeController.self) private var controller
-    var body: some View {
-        @Bindable var controller = controller
-        Page {
-            MetronomeCard()
-            Card { Toggle("Haptic beats", isOn: $controller.settings.metronome.hapticsEnabled) }
-            Text("You’ll hear one tone at takeaway, one at the top and one at impact.").font(.subheadline).foregroundStyle(Palette.inkSecondary)
-        }
-        .navigationTitle("Metronome")
     }
 }
 
@@ -199,8 +188,9 @@ struct ExportView: View {
                         Text("Spreadsheet (CSV)").tag(ExportFormat.csv)
                         Text("Data (JSON)").tag(ExportFormat.json)
                         Text("Data with raw motion").tag(ExportFormat.jsonWithRaw)
+                        Text("Raw motion (CSV)").tag(ExportFormat.rawCSV)
                     }
-                } footer: { Text(formatNote) }
+                } footer: { ListFooter(formatNote) }
                 Section {
                     switch stage {
                     case .idle: Button("Prepare file", action: prepare)
@@ -251,7 +241,8 @@ private struct PrivacyView: View {
                 Text("Your swings stay with you").font(.screenHeading)
                 Text("Sessions, recordings and settings are stored on this iPhone. Your watch keeps motion only until it reaches your iPhone.")
                 Text("Swingwright has no account, no server, no ads and no tracking. It never sends your data anywhere.")
-                Text("Data leaves your iPhone only when you share an export, save workouts to Health, or include the app in your own iPhone backup.")
+                Text("The microphone is used only if you turn on spoken club names, and only during practice. Nothing it hears is kept.")
+                Text("Data leaves your iPhone only when you share an export or a backup, save workouts to Health, or include the app in your own iPhone backup.")
                 Text("“Delete all data” in Settings removes everything from the app. Workouts already in Health and files you exported are not affected.")
             }
             .foregroundStyle(Palette.ink)

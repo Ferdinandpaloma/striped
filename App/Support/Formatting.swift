@@ -35,6 +35,33 @@ extension SensorSource {
     }
 }
 
+extension SensorSource {
+    /// What to do about a sensor that is not ready. nil when it is.
+    func nextStep(_ status: DeviceStatus?) -> String? {
+        guard status?.state.isUsable != true else { return nil }
+        if let detail = status?.detail { return detail }
+        switch status?.state {
+        case .needsPermission: return "Tap to allow access."
+        case .permissionDenied: return "Turn on access for Swingwright in iOS Settings."
+        case .reconnecting: return "Keep it close. It reconnects by itself."
+        case .failed(let message): return message
+        case .unsupported:
+            return switch self {
+            case .headphones: "Use AirPods or Beats that support head tracking."
+            case .watch: "Pair an Apple Watch with this iPhone."
+            default: "This device has no usable motion sensor."
+            }
+        default:
+            return switch self {
+            case .watch: "Open Swingwright on your watch."
+            case .headphones: "Put them in and connect them to this iPhone."
+            case .phone: "Tap to check motion access."
+            case .externalLeadArm, .externalTrailArm: "Switch it on and hold it close to this iPhone."
+            }
+        }
+    }
+}
+
 extension ConnectionState {
     var tone: StatusChip.Tone {
         switch self {
@@ -99,6 +126,9 @@ extension MetricGroup {
 }
 
 extension MetricKind {
+    /// Tempo leads every list.
+    static let displayOrder = [tempoRatio] + allCases.filter { $0 != .tempoRatio }
+
     var explanation: String {
         switch self {
         case .backswingDuration: "Time from takeaway to the top."
@@ -137,6 +167,7 @@ extension SwingRecord {
     var spokenSummary: String {
         var parts = ["Swing \(index)", club.displayName]
         parts.append(value(.tempoRatio).map { "tempo " + Format.spokenRatio($0) } ?? "no tempo")
+        if let label { parts.append(label) }
         if isPracticeSwing { parts.append("practice swing") }
         if isSimulated { parts.append("simulated") }
         return parts.joined(separator: ", ")

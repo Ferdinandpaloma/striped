@@ -26,6 +26,48 @@ struct DeviceList: View {
     }
 }
 
+/// One glance before practice: what is ready, and what to do about the rest.
+struct ReadinessCard: View {
+    @Environment(PracticeController.self) private var controller
+    private static let sources: [SensorSource] = [.watch, .headphones, .phone]
+
+    var body: some View {
+        let missing = Self.sources.filter { controller.devices[$0]?.state.isUsable != true }
+        NavigationLink(value: DevicesLink()) {
+            Card(spacing: 14) {
+                HStack(spacing: 8) {
+                    ForEach(Self.sources) { source in
+                        let isReady = !missing.contains(source)
+                        VStack(spacing: 6) {
+                            Image(systemName: source.symbol).font(.title2).foregroundStyle(isReady ? Palette.ink : Palette.neutralMark).frame(height: 30)
+                            Label(isReady ? "Ready" : "Not ready", systemImage: isReady ? "checkmark" : "circle.dashed")
+                                .labelStyle(TightLabelStyle()).font(.caption.weight(.medium))
+                                .foregroundStyle(isReady ? Palette.good : Palette.inkSecondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(source.displayName), \(controller.devices[source]?.state.displayName ?? "Not found")")
+                    }
+                }
+                if !missing.isEmpty {
+                    Divider().overlay(Palette.line)
+                    ForEach(missing) { source in
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(source.displayName).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                            Text(source.nextStep(controller.devices[source]) ?? "").font(.subheadline).foregroundStyle(Palette.inkSecondary)
+                        }
+                    }
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Shows sensors and calibration")
+    }
+}
+
 struct DeviceRow: View {
     let source: SensorSource
     let status: DeviceStatus?
@@ -37,6 +79,7 @@ struct DeviceRow: View {
             Image(systemName: source.symbol).font(.title3).foregroundStyle(Palette.ink).frame(width: 28).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(status?.name ?? source.displayName).font(.headline).foregroundStyle(Palette.ink)
+                if let step = source.nextStep(status) { Text(step).font(.subheadline).foregroundStyle(Palette.inkSecondary) }
                 if let line = telemetry { Text(line).font(.caption).monospacedDigit().foregroundStyle(Palette.inkSecondary) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -117,7 +160,7 @@ struct DevicesView: View {
 struct DeviceDetailView: View {
     let source: SensorSource
     @Environment(PracticeController.self) private var controller
-    @State private var isCalibrating = false
+    @State private var isCalibrating = LaunchOptions.has("-openCalibration")
 
     var body: some View {
         let status = controller.devices[source]

@@ -25,10 +25,17 @@ struct RootView: View {
         .task {
             await controller.bootstrap()
             await LaunchOptions.apply(to: controller)
+            controller.settings.metronome.follow(router.club.stroke)
             await library.reload(from: controller.store)
             isReady = true
         }
         .task(id: controller.storeRevision) { await library.reload(from: controller.store) }
+        // The watch or a spoken club name can change the club too.
+        .onChange(of: controller.isActive ? controller.session?.club : nil) { _, club in if let club { router.club = club } }
+        .onChange(of: router.club) { _, club in controller.settings.metronome.follow(club.stroke) }
+        .onChange(of: controller.settings.metronome) { _, settings in
+            if metronome.isRunning { metronome.start(settings, volume: controller.settings.audio.volume) }
+        }
         .onChange(of: controller.isActive, initial: true) { _, active in
             UIApplication.shared.isIdleTimerDisabled = active
         }
@@ -37,6 +44,7 @@ struct RootView: View {
             if new == .recording, old == .starting { router.tab = .practice }
             if new == .idle, old == .stopping, let session = controller.session, session.endDate != nil {
                 router.finishedSession = SessionLink(id: session.id)
+                router.drill = nil
             }
         }
         .sensoryFeedback(trigger: metronome.lastBeat) { _, beat in

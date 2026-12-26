@@ -6,30 +6,36 @@ import UIKit
 /// DEBUG launch arguments for driving screens from `simctl launch`.
 /// `-startTab <home|practice|history|settings>`, `-skipOnboarding`, `-simulated`, `-autoStart`, `-stopAfter <s>`,
 /// `-resetData`, `-seedFixtures`, `-openLatestSwing`, `-openLatestSession`, `-openCompare`, `-openDevices`,
-/// `-openCamera`, `-export`, `-progress`, `-atTop`, `-scrollY <points>`.
+/// `-openCamera`, `-openGoal`, `-openDrills`, `-openDrill`, `-openMeasurement`, `-table`, `-openAudio`, `-openBackup`, `-export`, `-progress`, `-atTop`, `-openCalibration`,
+/// `-onboardingStep <number>`, `-scrollY <points>`,
+/// `-goal <kind>`, `-seedPutts` and `-seedTwoClubs` (change the latest fixture session), `-sampleCoach`.
 enum LaunchOptions {
     #if DEBUG
     private static let arguments = ProcessInfo.processInfo.arguments
     static func has(_ flag: String) -> Bool { arguments.contains(flag) }
-    private static func number(after flag: String) -> Double? {
+    private static func number(after flag: String) -> Double? { text(after: flag).flatMap(Double.init) }
+    private static func text(after flag: String) -> String? {
         guard let i = arguments.firstIndex(of: flag), arguments.indices.contains(i + 1) else { return nil }
-        return Double(arguments[i + 1])
+        return arguments[i + 1]
     }
-    static var startTab: AppTab? {
-        guard let i = arguments.firstIndex(of: "-startTab"), arguments.indices.contains(i + 1) else { return nil }
-        return AppTab(rawValue: arguments[i + 1])
-    }
+    static var onboardingStep: Int? { number(after: "-onboardingStep").map { Int($0) } }
+    static var startTab: AppTab? { text(after: "-startTab").flatMap(AppTab.init) }
     #else
     static func has(_ flag: String) -> Bool { false }
+    static var onboardingStep: Int? { nil }
     static var startTab: AppTab? { nil }
     #endif
 
     @MainActor static func apply(to controller: PracticeController) async {
         #if DEBUG
-        if has("-resetData") { await controller.deleteAllData() }
-        if has("-skipOnboarding") { controller.settings.hasCompletedOnboarding = true }
+        if has("-resetData") {
+            await controller.deleteAllData()
+            MetronomeSettings.forgetPaces()
+        }
+        if has("-skipOnboarding"), onboardingStep == nil { controller.settings.hasCompletedOnboarding = true }
         if has("-simulated") { controller.setSimulated(true) }
         if has("-seedFixtures") { await Fixtures.seed(controller.store) }
+        if let kind = text(after: "-goal").flatMap(PracticeGoal.Kind.init) { await controller.setGoal(kind) }
         if has("-autoStart") {
             // Sources publish their first status asynchronously.
             try? await Task.sleep(for: .milliseconds(500))

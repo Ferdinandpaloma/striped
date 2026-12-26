@@ -19,10 +19,10 @@ struct SwingFigure: View {
 
     private func panel(_ title: String, _ drawing: some View) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink)
+            Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
             drawing.aspectRatio(1, contentMode: .fit).background(Palette.inset, in: .rect(cornerRadius: 10))
         }
-        .frame(maxWidth: 320)
+        .frame(maxWidth: 220)
     }
 
     private var caption: String {

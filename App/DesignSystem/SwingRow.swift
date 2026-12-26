@@ -6,7 +6,6 @@ import SwingSession
 /// carry the simulated banner.
 struct SwingRow: View {
     let swing: SwingRecord
-    var showsClub = false
     @Environment(PracticeController.self) private var controller
     @State private var confirmsRemoval = false
 
@@ -50,18 +49,17 @@ struct SwingRow: View {
 
     @ViewBuilder private var headline: some View {
         Text(swing.value(.tempoRatio).map(Format.ratio) ?? "No tempo").font(.headline).monospacedDigit().foregroundStyle(Palette.ink)
-        if showsClub { Text(swing.club.displayName).font(.subheadline).foregroundStyle(Palette.inkSecondary) }
+        if let label = swing.label { Text(label).font(.subheadline).foregroundStyle(Palette.inkSecondary) }
         if swing.isPracticeSwing { StatusChip(text: "Practice swing", symbol: "minus.circle") }
     }
 }
 
 struct SwingList: View {
     let swings: [SwingRecord]
-    var showsClub = false
     var body: some View {
         LazyVStack(spacing: 0) {
             ForEach(swings) { swing in
-                SwingRow(swing: swing, showsClub: showsClub)
+                SwingRow(swing: swing)
                 if swing.id != swings.last?.id { Divider().overlay(Palette.line).padding(.leading, 58) }
             }
         }
@@ -72,6 +70,8 @@ struct SwingList: View {
 
 struct SessionRow: View {
     let session: SessionRecord
+    /// Off where the screen already says so.
+    var showsSimulated = true
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(session.startDate.formatted(date: .abbreviated, time: .shortened)).font(.headline).foregroundStyle(Palette.ink)
@@ -79,7 +79,7 @@ struct SessionRow: View {
             Text([session.club.displayName, Format.swings(session.swings.count), tempo.map { "average tempo " + Format.ratio($0) }]
                 .compactMap { $0 }.joined(separator: ", "))
                 .font(.subheadline).foregroundStyle(Palette.inkSecondary)
-            if session.isSimulated { StatusChip(text: "Simulated", symbol: "waveform.path", tone: .caution) }
+            if session.isSimulated, showsSimulated { StatusChip(text: "Simulated", symbol: "waveform.path", tone: .caution) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(.rect)

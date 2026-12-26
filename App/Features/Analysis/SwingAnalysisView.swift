@@ -12,6 +12,9 @@ struct SwingAnalysisView: View {
     @State private var loading = Loading.loading
     @State private var playhead = Playhead(time: LaunchOptions.has("-atTop") ? 0.7 : 0)
     @State private var confirmsRemoval = false
+    @State private var usual: [MetricKind: UsualRange] = [:]
+    @State private var editsLabel = false
+    @State private var labelText = ""
 
     var body: some View {
         Group {
@@ -28,20 +31,24 @@ struct SwingAnalysisView: View {
         Page {
             if swing.isSimulated { SimulatedBanner(text: "Simulated swing. This is generated data, not your swing.") }
             hero(swing)
-            Card {
-                Text("Phases").font(.cardHeading).accessibilityAddTraits(.isHeader)
-                PhaseBar(timeline: swing.timeline) { playhead.stop(); playhead.time = $0 }
-            }
+            if swing.club.stroke != .full { stroke(swing) }
             motion(swing)
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeading("Measurements", detail: "Tap a number to see what it means.")
-                ForEach(MetricGroup.allCases) { MetricGroupCard(group: $0, swing: swing) }
+                if !usual.isEmpty { UsualBandLegend(marker: "This swing") }
+                ForEach(MetricGroup.allCases) { MetricGroupCard(group: $0, swing: swing, usual: usual) }
                 QualityCard(quality: swing.quality, confidence: swing.confidence)
             }
         }
         .navigationTitle("Swing \(swing.index)")
         .toolbar { menu(swing) }
         .task(id: swing.timeline) { await load(swing) }
+        .task(id: swing.club) { compareWithUsual(swing) }
+        .alert("Label this swing", isPresented: $editsLabel) {
+            TextField("7 iron, new grip", text: $labelText)
+            Button("Save") { Task { await controller.setLabel(labelText, swing: swing) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Leave it empty to remove the label.") }
         .confirmationDialog("Remove this swing?", isPresented: $confirmsRemoval, titleVisibility: .visible) {
             Button("Remove swing", role: .destructive) { Task { await controller.deleteSwing(swing); dismiss() } }
         } message: { Text("It will be taken out of this session and its averages.") }
@@ -51,6 +58,18 @@ struct SwingAnalysisView: View {
         do { loading = .loaded(try await SwingMotion.load(swing, store: controller.store, settings: controller.settings)) }
         catch is CancellationError {}
         catch { loading = .failed(error.localizedDescription) }
+    }
+
+    /// Against sessions of the same kind, leaving out the one this swing belongs to.
+    private func compareWithUsual(_ swing: SwingRecord) {
+        let others = library.sessions.filter { $0.id != swing.sessionID && $0.isSimulated == swing.isSimulated && $0.endDate != nil }
+        let ranges = controller.usual(for: swing.club.stroke, in: ProgressScope.club(swing.club).sessions(in: others))
+        usual = Dictionary(ranges.map { ($0.kind, $0) }) { first, _ in first }
+    }
+
+    private func editLabel(_ swing: SwingRecord) {
+        labelText = swing.label ?? ""
+        editsLabel = true
     }
 
     @ToolbarContentBuilder private func menu(_ swing: SwingRecord) -> some ToolbarContent {
@@ -65,6 +84,7 @@ struct SwingAnalysisView: View {
                     }
                 }
                 .disabled(others.isEmpty)
+                Button(swing.label == nil ? "Add a label" : "Edit label", systemImage: "tag") { editLabel(swing) }
                 Button(swing.isPracticeSwing ? "Count this swing" : "Mark as practice swing",
                        systemImage: swing.isPracticeSwing ? "plus.circle" : "minus.circle") {
                     Task { await controller.setPracticeSwing(!swing.isPracticeSwing, swing: swing) }
@@ -87,7 +107,38 @@ struct SwingAnalysisView: View {
                 HStack { chips(swing, tempo?.value, target) }
                 VStack(alignment: .leading) { chips(swing, tempo?.value, target) }
             }
+            Button { editLabel(swing) } label: {
+                Label(swing.label ?? "Add a label", systemImage: "tag").font(.headline).frame(minHeight: 44)
+            }
+            .accessibilityLabel(swing.label.map { "Label: \($0)" } ?? "Add a label")
+            .accessibilityHint("Edits the label")
         }
+    }
+
+    /// What matters most in a putt, chip or pitch: the path, how even it is, and its rhythm.
+    private func stroke(_ swing: SwingRecord) -> some View {
+        Card(spacing: 16) {
+            Text("Stroke path").font(.cardHeading).accessibilityAddTraits(.isHeader)
+            if let trace = trace(swing) {
+                HandTraceView(trace: trace).frame(height: 150).frame(maxWidth: .infinity)
+                    .background(Palette.inset, in: .rect(cornerRadius: 10))
+                TempoLegend(backswing: "Back", downswing: "Through to est. impact")
+                Text("Estimated shape of your hands from the front, enlarged to fit. It is not the path of the clubhead.")
+                    .font(.caption).foregroundStyle(Palette.inkSecondary)
+            } else {
+                Text("There is no path for this swing. It needs clean motion from your watch or an arm sensor.").font(.subheadline).foregroundStyle(Palette.inkSecondary)
+            }
+            if let balance = swing.metric(.strokeBalance) {
+                Divider().overlay(Palette.line)
+                StrokeBalanceView(balance: balance)
+            }
+        }
+    }
+
+    private func trace(_ swing: SwingRecord) -> HandTrace? {
+        if let path = swing.path { return HandTrace(path, handedness: controller.settings.handedness) }
+        if case .loaded(let motion) = loading { return HandTrace(motion) }
+        return nil
     }
 
     @ViewBuilder private func chips(_ swing: SwingRecord, _ tempo: Double?, _ target: SwingTargets) -> some View {
@@ -106,18 +157,27 @@ struct SwingAnalysisView: View {
         case .failed(let message):
             EmptyNote(title: "Motion could not be loaded", message: message, symbol: "exclamationmark.triangle")
         case .loaded(let motion) where motion.isEmpty:
+            Card(spacing: 14) {
+                Text("Phases").font(.cardHeading).accessibilityAddTraits(.isHeader)
+                PhaseScrubber(timeline: swing.timeline, span: motion.span, playhead: playhead)
+                PhaseList(timeline: swing.timeline, playhead: playhead)
+            }
             EmptyNote(title: "No recording for this swing",
                       message: "Raw motion was not kept, so there are no charts. Turn on “Keep raw recordings” in Settings for future sessions.",
                       symbol: "waveform.slash")
         case .loaded(let motion):
             Card(spacing: 18) {
                 Text("Motion").font(.cardHeading).accessibilityAddTraits(.isHeader)
-                PlaybackControls(motion: motion, playhead: playhead)
                 SwingFigure(motion: motion, playhead: playhead, handedness: controller.settings.handedness)
+                PhaseScrubber(timeline: swing.timeline, span: motion.span, playhead: playhead)
                 TempoLegend(downswing: "Downswing to est. impact")
                 chart("Wrist rotation rate", "°/s", "Speed of rotation in any direction", motion.wrist, motion, .wrist, swing)
                 chart("Head rotation", "°", "Turned from address, in any direction", motion.head, motion, .head, swing)
                 chart("Hip turn", "°", "From address. Positive is away from the target", motion.hip, motion, .hip, swing)
+            }
+            Card {
+                Text("Phases").font(.cardHeading).accessibilityAddTraits(.isHeader)
+                PhaseList(timeline: swing.timeline, playhead: playhead)
             }
             SwingHalvesCard(swing: swing, motion: motion)
         }

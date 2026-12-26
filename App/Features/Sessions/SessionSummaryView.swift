@@ -7,6 +7,8 @@ struct SessionSummaryView: View {
     let sessionID: UUID
     @Environment(PracticeController.self) private var controller
     @Environment(SessionLibrary.self) private var library
+    @State private var pickedClub: Club?
+    @State private var showsTable = LaunchOptions.has("-table")
 
     var body: some View {
         if let session = controller.record(sessionID, in: library) {
@@ -18,54 +20,75 @@ struct SessionSummaryView: View {
     }
 
     private func content(_ session: SessionRecord) -> some View {
-        Page {
+        let clubs = Club.allCases.filter { club in session.swings.contains { $0.club == club } }
+        // The most used club comes up first.
+        let club = pickedClub.flatMap { clubs.contains($0) ? $0 : nil }
+            ?? clubs.max { a, b in session.swings.count { $0.club == a } < session.swings.count { $0.club == b } } ?? session.club
+        let swings = session.swings.filter { $0.club == club }
+        return Page {
             if session.isSimulated { SimulatedBanner() }
             VStack(alignment: .leading, spacing: 4) {
                 Text(session.startDate.formatted(date: .complete, time: .shortened)).font(.headline).foregroundStyle(Palette.ink)
+                Text(totals(session)).foregroundStyle(Palette.ink)
                 Text(sensorLine(session)).font(.subheadline).foregroundStyle(Palette.inkSecondary)
             }
+            .accessibilityElement(children: .combine)
             if session.swings.isEmpty {
                 EmptyNote(title: "No swings were found", message: "Try raising swing sensitivity in Settings, and check that your watch was recording. Very short putts and chips are the hardest to spot.", symbol: "figure.golf")
-                totals(session)
             } else {
                 insights(session)
-                totals(session)
-                clubSections(session)
-                highlights(session)
+                if controller.goalProgress != nil, !controller.isActive { GoalCard() }
                 VStack(alignment: .leading, spacing: 12) {
-                    SectionHeading("All swings")
-                    SwingList(swings: session.swings, showsClub: Set(session.swings.map(\.club)).count > 1)
+                    SectionHeading("Averages")
+                    if clubs.count > 1 {
+                        // Targets differ, so clubs are never averaged together.
+                        ChipPicker("Club", selection: Binding(get: { club }, set: { pickedClub = $0 }),
+                                   options: clubs.map { club in (club, "\(club.displayName), \(session.swings.count { $0.club == club })") })
+                    }
+                    TempoDistributionCard(club: club, tempos: session.swings(with: club).compactMap { $0.value(.tempoRatio) },
+                                          target: controller.settings.targets(for: club))
+                    averages(swings, session: session, club: club)
                 }
+                VStack(alignment: .leading, spacing: 12) {
+                    SectionHeading(clubs.count > 1 ? "\(club.displayName) swings" : "All swings")
+                    Picker("Show", selection: $showsTable) { Text("Tempo").tag(false); Text("All measurements").tag(true) }
+                        .pickerStyle(.segmented)
+                    if showsTable { SwingTable(swings: swings) } else { SwingList(swings: swings) }
+                }
+                highlights(session)
             }
         }
         .navigationTitle("Session")
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    private func totals(_ session: SessionRecord) -> String {
+        let rehearsals = session.swings.count - session.countedSwings.count
+        var text = Format.swings(session.countedSwings.count)
+        if rehearsals > 0 { text += " and \(rehearsals) practice" }
+        return text + (session.activeDuration > 0 ? " in \(Format.clock(session.activeDuration))" : ". The session was interrupted, so its length is unknown.")
+    }
+
     private func sensorLine(_ session: SessionRecord) -> String {
         session.sources.isEmpty ? "No sensor details were saved" : "Recorded with " + session.sources.map(\.displayName).formatted()
     }
 
-    private func totals(_ session: SessionRecord) -> some View {
-        let rehearsals = session.swings.count - session.countedSwings.count
-        let wrist = session.swings.statistics(.peakWristAngularVelocity)
+    private func averages(_ swings: [SwingRecord], session: SessionRecord, club: Club) -> some View {
+        let short = club.stroke == .putt || club.stroke == .chip
+        let kinds: [MetricKind] = [.backswingDuration, .downswingDuration] + (short ? [.strokeBalance, .headPeakRotationAtImpact] : [.hipTurnBackswing, .headStability])
         return TileGrid {
-            StatTile(label: "Swings", value: "\(session.countedSwings.count)", note: rehearsals > 0 ? "Plus \(rehearsals) practice" : nil)
-            StatTile(label: "Time", value: session.activeDuration > 0 ? Format.clock(session.activeDuration) : nil,
-                     note: session.activeDuration > 0 ? nil : "The session was interrupted")
-            StatTile(label: "Average backswing", value: session.swings.statistics(.backswingDuration).map { Format.seconds($0.mean) })
-            StatTile(label: "Average downswing", value: session.swings.statistics(.downswingDuration).map { Format.seconds($0.mean) }, note: "To estimated impact")
-            StatTile(label: "Average hip turn", value: session.swings.statistics(.hipTurnBackswing).map { MetricKind.hipTurnBackswing.formatted($0.mean) },
-                     note: session.sources.contains(.phone) ? nil : "Needs your iPhone on you")
-            StatTile(label: "Peak wrist rate", value: wrist.map { MetricKind.peakWristAngularVelocity.formatted($0.maximum) })
+            ForEach(kinds) { kind in
+                StatTile(label: kind.displayName, value: swings.statistics(kind).map { kind.formatted($0.mean) }, note: note(kind, session: session))
+            }
         }
     }
 
-    /// Clubs are kept apart because their targets differ.
-    private func clubSections(_ session: SessionRecord) -> some View {
-        ForEach(Club.allCases.filter { club in session.swings.contains { $0.club == club } }) { club in
-            TempoDistributionCard(club: club, tempos: session.swings(with: club).compactMap { $0.value(.tempoRatio) },
-                                  target: controller.settings.targets(for: club))
+    private func note(_ kind: MetricKind, session: SessionRecord) -> String? {
+        switch kind.group {
+        case .hip where !session.sources.contains(.phone): "Needs your iPhone on you"
+        case .head where !session.sources.contains(.headphones): "Needs headphones with motion sensors"
+        case .tempo where kind == .downswingDuration: "To estimated impact"
+        default: nil
         }
     }
 
@@ -210,15 +233,10 @@ struct InsightCard: View {
             Text(insight.evidence).font(.subheadline).foregroundStyle(Palette.inkSecondary)
             ConfidenceBadge(confidence: insight.confidence)
             if let drill = insight.drill {
-                Divider().overlay(Palette.line)
-                Text("Drill: \(drill.name)").font(.headline)
-                ForEach(Array(drill.steps.enumerated()), id: \.offset) { index, step in
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text("\(index + 1)").font(.headline.width(.condensed)).foregroundStyle(Palette.persimmon)
-                        Text(step).font(.body)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
+                Text("Try this drill").font(.caption).foregroundStyle(Palette.inkSecondary)
+                NavigationLink(value: DrillLink(drill: drill)) { DrillRow(drill: drill) }
+                    .buttonStyle(.plain)
+                    .background(Palette.inset, in: .rect(cornerRadius: 12))
             }
         }
     }

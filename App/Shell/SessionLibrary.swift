@@ -25,9 +25,9 @@ final class SessionLibrary {
         isLoaded = true
     }
 
-    /// Simulated sessions never mix with real ones unless simulated mode is on.
+    /// Real sessions, or simulated ones while simulated sensors are on. Never both.
     func included(_ settings: UserSettings) -> [SessionRecord] {
-        sessions.filter { $0.isSimulated == false || settings.useSimulatedSensors }
+        sessions.filter { $0.isSimulated == settings.useSimulatedSensors }
     }
 }
 

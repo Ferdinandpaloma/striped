@@ -94,9 +94,9 @@ struct CompareSwingsView: View {
                 }
                 .font(.caption).foregroundStyle(Palette.inkSecondary)
                 Chart {
-                    ForEach(a) { LineMark(x: .value("Seconds from takeaway", $0.time), y: .value(title, $0.value), series: .value("Swing", "Swing \(first.index)")) }
+                    ForEach(a) { LineMark(x: .value("Seconds from takeaway", $0.time), y: .value(title, $0.value), series: .value("Swing", "a\($0.run)")) }
                         .foregroundStyle(Palette.ink).lineStyle(StrokeStyle(lineWidth: 2))
-                    ForEach(b) { LineMark(x: .value("Seconds from takeaway", $0.time), y: .value(title, $0.value), series: .value("Swing", "Swing \(other.index) ")) }
+                    ForEach(b) { LineMark(x: .value("Seconds from takeaway", $0.time), y: .value(title, $0.value), series: .value("Swing", "b\($0.run)")) }
                         .foregroundStyle(Palette.comparison).lineStyle(StrokeStyle(lineWidth: 2, dash: [5, 3]))
                 }
                 .motionAxes()
