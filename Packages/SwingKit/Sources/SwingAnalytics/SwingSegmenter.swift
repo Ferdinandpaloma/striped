@@ -9,6 +9,21 @@ struct FrameSample: Sendable {
     var acceleration: Vector3
 }
 
+/// The first check a swing-like movement failed. Units are those of `DetectorConfiguration`.
+struct Rejection: Sendable, Hashable {
+    /// Names are stored with sessions, so they must not change.
+    enum Reason: String, Sendable {
+        case peakRate, axisOpposition, peakRatio, backswingRotation, forwardRotation, peakPosition
+        case backswingDuration, downswingDuration, tempoRatio, planarity, addressRate, addressAcceleration, noAddress
+        /// Decided by `SwingDetector` rather than the segmenter.
+        case settle, gap
+    }
+    var reason: Reason
+    var time: TimeInterval
+    var value: Double?
+    var limit: Double?
+}
+
 /// Finds swing boundaries by looking back over buffered samples once a fast lobe has ended.
 ///
 /// All rates pass through a zero-lag filter, so boundaries do not inherit the live filter's delay.
@@ -31,46 +46,65 @@ struct SwingSegmenter {
 
     let configuration: DetectorConfiguration
 
+    enum Outcome {
+        case swing(SwingTimeline, confidence: Double)
+        /// Back and through like a swing, but outside a limit.
+        case rejected(Rejection)
+        case nothing
+    }
+
     /// - Parameters:
     ///   - lobe: time span of the fast lobe that may be a downswing and follow-through.
     ///   - earliest: end of the previous swing; nothing before it is considered.
-    func segment(_ samples: [FrameSample], lobe: ClosedRange<TimeInterval>, earliest: TimeInterval)
-        -> (timeline: SwingTimeline, confidence: Double)? {
+    func segment(_ samples: [FrameSample], lobe: ClosedRange<TimeInterval>, earliest: TimeInterval) -> Outcome {
         let c = configuration
-        guard let grid = Grid(samples, from: earliest, interval: Self.interval, cutoff: c.cutoff) else { return nil }
+        var failure: Rejection?
+        // Only the first failed check is kept. The rest still run, to tell a near miss from any other movement.
+        func check(_ passed: Bool, _ reason: Rejection.Reason, _ value: Double?, _ limit: Double?) {
+            if !passed, failure == nil {
+                failure = Rejection(reason: reason, time: lobe.lowerBound, value: value.flatMap { $0.isFinite ? $0 : nil }, limit: limit)
+            }
+        }
+        func check(_ value: Double, in range: ClosedRange<Double>, _ reason: Rejection.Reason) {
+            check(range.contains(value), reason, value, value < range.lowerBound ? range.lowerBound : range.upperBound)
+        }
+        guard let grid = Grid(samples, from: earliest, interval: Self.interval, cutoff: c.cutoff) else { return .nothing }
         let rate = grid.rate
         let lobeStart = max(1, grid.index(lobe.lowerBound)), lobeEnd = min(rate.count - 2, grid.index(lobe.upperBound))
-        guard lobeStart < lobeEnd else { return nil }
+        guard lobeStart < lobeEnd else { return .nothing }
 
         let vertical = Vector3(0, 0, 1)
         func strength(_ v: Vector3) -> Double { c.usesHipRotation ? abs(v.z) : simd_length(v) }
         guard var peak = (lobeStart...lobeEnd).max(by: { strength(rate[$0]) < strength(rate[$1]) }),
-              strength(rate[peak]) >= c.minimumPeakRate else { return nil }
+              strength(rate[peak]) >= 0.7 * c.minimumPeakRate else { return .nothing }
+        check(strength(rate[peak]) >= c.minimumPeakRate, .peakRate, strength(rate[peak]), c.minimumPeakRate)
         var axis = c.usesHipRotation ? (rate[peak].z >= 0 ? vertical : -vertical) : simd_normalize(rate[peak])
 
         // Two rounds: the first axis comes from the peak alone, the second from both halves of the swing.
         var s: [Double] = [], top = 0, onset = 0, backPeak = 0.0, opposition = 0.0
         for round in 0..<2 {
             s = rate.map { simd_dot($0, axis) }
-            guard let p = (lobeStart...lobeEnd).max(by: { s[$0] < s[$1] }), s[p] > 0 else { return nil }
+            guard let p = (lobeStart...lobeEnd).max(by: { s[$0] < s[$1] }), s[p] > 0 else { return .nothing }
             peak = p
-            guard let t = (1...peak).last(where: { s[$0 - 1] <= 0 && s[$0] > 0 }) else { return nil }
+            guard let t = (1...peak).last(where: { s[$0 - 1] <= 0 && s[$0] > 0 }) else { return .nothing }
             top = t
-            guard let back = backswing(s, top: top, downPeak: s[peak]) else { return nil }
+            guard let back = backswing(s, top: top, downPeak: s[peak]) else { return .nothing }
             onset = back.onset
             backPeak = back.peak
             let backRotation = rate[onset..<top].reduce(.zero, +), downRotation = rate[top...peak].reduce(.zero, +)
             let lengths = simd_length(backRotation) * simd_length(downRotation)
-            guard lengths > 1e-9 else { return nil }
+            guard lengths > 1e-9 else { return .nothing }
             opposition = -simd_dot(backRotation, downRotation) / lengths
             if c.usesHipRotation || round == 1 { break }
             let combined = simd_normalize(downRotation) - simd_normalize(backRotation)
-            guard simd_length(combined) > 0.5 else { return nil }
+            guard simd_length(combined) > 0.5 else { return .nothing }
             axis = simd_normalize(combined)
         }
-        guard c.usesHipRotation || opposition >= c.minimumAxisOpposition else { return nil }
+        guard c.usesHipRotation || opposition >= 0.5 * c.minimumAxisOpposition else { return .nothing }
+        check(c.usesHipRotation || opposition >= c.minimumAxisOpposition, .axisOpposition, opposition, c.minimumAxisOpposition)
         let downPeak = s[peak]
-        guard downPeak >= c.minimumPeakRate * 0.7, downPeak >= backPeak * c.minimumPeakRatio else { return nil }
+        check(downPeak >= c.minimumPeakRate * 0.7, .peakRate, downPeak, c.minimumPeakRate * 0.7)
+        check(downPeak >= backPeak * c.minimumPeakRatio, .peakRatio, downPeak / backPeak, c.minimumPeakRatio)
 
         // Boundaries.
         let reversal = grid.crossing(s, before: top, level: 0)
@@ -83,14 +117,17 @@ struct SwingSegmenter {
         var angle = [Double](repeating: 0, count: s.count)
         for i in onset + 1..<s.count { angle[i] = angle[i - 1] + (s[i] + s[i - 1]) * Self.interval / 2 }
         let backRotation = -angle[top]
-        guard backRotation >= c.minimumBackswingRotation,
-              angle[end] + backRotation >= backRotation * c.minimumForwardRotationRatio else { return nil }
+        guard backRotation >= 0.5 * c.minimumBackswingRotation, backRotation > 0 else { return .nothing }
+        check(backRotation >= c.minimumBackswingRotation, .backswingRotation, backRotation, c.minimumBackswingRotation)
+        let forward = 1 + angle[end] / backRotation
+        check(forward >= c.minimumForwardRotationRatio, .forwardRotation, forward, c.minimumForwardRotationRatio)
 
         // The arm is fastest near its address angle. Reaching and gesturing peak elsewhere.
-        guard c.peakAngleFraction.contains(angle[peak] / backRotation) else { return nil }
+        check(angle[peak] / backRotation, in: c.peakAngleFraction, .peakPosition)
 
         // Forearm roll tilts the dominant axis, which would pull the peak early, so time the total rate.
-        let near = max(top + 1, peak - 6)...min(rate.count - 2, peak + 6)
+        let latest = min(rate.count - 2, peak + 6)
+        let near = min(max(top + 1, peak - 6), latest)...latest
         let fastest = near.max { strength(rate[$0]) < strength(rate[$1]) } ?? peak
         let peakTime = grid.time(fastest) + Self.interval * Signal.parabolicOffset(
             strength(rate[fastest - 1]), strength(rate[fastest]), strength(rate[fastest + 1]))
@@ -104,8 +141,9 @@ struct SwingSegmenter {
         }
 
         let back = topTime - takeaway, down = impact - topTime
-        guard c.backswingDuration.contains(back), c.downswingDuration.contains(down),
-              c.tempoRatio.contains(back / down) else { return nil }
+        check(back, in: c.backswingDuration, .backswingDuration)
+        check(down, in: c.downswingDuration, .downswingDuration)
+        check(back / down, in: c.tempoRatio, .tempoRatio)
 
         // Share of all rotation that happened about one axis.
         func share(_ moving: ArraySlice<Vector3>) -> Double {
@@ -113,16 +151,21 @@ struct SwingSegmenter {
             return total > 0 ? (c.usesHipRotation ? abs(net.z) : simd_length(net)) / total : 0
         }
         let planarity = c.usesHipRotation ? min(share(rate[top...peak]), share(rate[onset..<top])) : share(rate[top...peak])
-        guard planarity >= c.minimumPlanarity else { return nil }
+        check(planarity >= c.minimumPlanarity, .planarity, planarity, c.minimumPlanarity)
 
         // Address: how quiet was the moment before takeaway?
         let before = samples.filter { $0.time >= takeaway - 0.35 && $0.time < takeaway - 0.03 && $0.time >= earliest }
         let hasAddress = before.count >= 3
         let addressRate = hasAddress ? before.reduce(0) { $0 + simd_length($1.rate) } / Double(before.count) : backPeak
         if let limit = c.maximumAddressRateFraction {
-            guard hasAddress, addressRate <= max(limit * backPeak, c.stillRate) else { return nil }
-            let power = before.reduce(0) { $0 + simd_length_squared($1.acceleration) } / Double(before.count)
-            guard power.squareRoot() <= c.maximumAddressAcceleration else { return nil }
+            check(hasAddress, .noAddress, nil, nil)
+            check(addressRate <= max(limit * backPeak, c.stillRate), .addressRate, addressRate / max(backPeak, 1e-6), limit)
+            let power = before.reduce(0) { $0 + simd_length_squared($1.acceleration) } / Double(max(1, before.count))
+            check(power.squareRoot() <= c.maximumAddressAcceleration, .addressAcceleration, power.squareRoot(), c.maximumAddressAcceleration)
+        }
+        if var failure {
+            failure.time = impact
+            return .rejected(failure)
         }
         var addressIndex = grid.index(takeaway)
         let earliestAddress = max(0, addressIndex - 150)
@@ -141,7 +184,7 @@ struct SwingSegmenter {
             address: address, takeaway: takeaway, backswing: backswing, top: topTime,
             transition: min(topTime + 0.25 * (downswing - topTime), downswing), downswing: downswing,
             impact: impact, followThrough: followStart, finish: finish)
-        guard timeline.isOrdered else { return nil }
+        guard timeline.isOrdered else { return .nothing }
 
         var confidence = c.baseConfidence
         // Turning the wrong way for the configured hand is suspicious, but the setting may be wrong.
@@ -150,7 +193,11 @@ struct SwingSegmenter {
         confidence *= 0.7 + 0.3 * Signal.ramp(downPeak / c.minimumPeakRate, 0.8, 1.5)
         confidence *= 0.7 + 0.3 * (1 - Signal.ramp(addressRate / max(backPeak, 1e-6), 0.1, 0.7))
         confidence *= 1 - 0.6 * Signal.ramp(largestGap(samples, takeaway...finish), 0.03, c.maximumGap)
-        return (timeline, min(1, confidence))
+        // Tempo rests on two instants. When readings are missing right there, they are only guessed.
+        for time in [topTime, impact] {
+            confidence *= 1 - 0.6 * Signal.ramp(largestGap(samples, time...time), 0.045, 0.1)
+        }
+        return .swing(timeline, confidence: min(1, confidence))
     }
 
     /// Walks back from the top through an optional pause and the reverse lobe to where it began.
@@ -189,8 +236,13 @@ struct SwingSegmenter {
         }
         // Shock: a sample-to-sample acceleration jump far above the surrounding downswing.
         let nearby = samples.filter { $0.time >= top && $0.time <= range.upperBound + 0.15 }
-        let jumps = zip(nearby, nearby.dropFirst()).map { (($0.time + $1.time) / 2, simd_length($1.acceleration - $0.acceleration)) }
-        guard jumps.count >= 10 else { return estimate }
+        guard nearby.count > 10 else { return estimate }
+        let steps = zip(nearby, nearby.dropFirst()).map { $1.time - $0.time }.sorted()
+        // Smooth motion changes more across missing samples, which must not look like contact.
+        let step = steps[steps.count / 2]
+        let jumps = zip(nearby, nearby.dropFirst()).map {
+            (($0.time + $1.time) / 2, simd_length($1.acceleration - $0.acceleration) / max(1, ($1.time - $0.time) / step))
+        }
         let median = jumps.map(\.1).sorted()[jumps.count / 2]
         let candidates = jumps.filter { range.contains($0.0) }
         // Vibration outlasts contact, so take the first strong jump rather than the strongest.
@@ -203,7 +255,7 @@ struct SwingSegmenter {
 
     private func largestGap(_ samples: [FrameSample], _ range: ClosedRange<TimeInterval>) -> TimeInterval {
         zip(samples, samples.dropFirst()).reduce(0) {
-            $1.1.time > range.lowerBound && $1.0.time < range.upperBound ? max($0, $1.1.time - $1.0.time) : $0
+            $1.1.time > range.lowerBound && $1.0.time <= range.upperBound ? max($0, $1.1.time - $1.0.time) : $0
         }
     }
 }

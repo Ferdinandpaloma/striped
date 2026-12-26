@@ -18,7 +18,8 @@ public struct DetectorConfiguration: Sendable, Hashable {
     /// Downswing peak rate over backswing peak rate. Rejects walking, waving and club twirls.
     public var minimumPeakRatio = 1.3
     /// Forward rotation over backswing rotation. Below this the swing stopped short of the ball.
-    public var minimumForwardRotationRatio = 1.5
+    /// Punches and held-off finishes go only a little past it.
+    public var minimumForwardRotationRatio = 1.3
     /// Opposition of back and down rotation axes, 1 = exactly reversed.
     public var minimumAxisOpposition = 0.6
     /// Net rotation about one axis over total rotation, in the downswing. In hip mode the axis is the
@@ -69,6 +70,26 @@ public struct DetectorConfiguration: Sendable, Hashable {
         minimumBackswingRotation *= scale
     }
 
+    /// Applies the golfer's adjustments, each kept inside a range where the detector still works. Strokes that
+    /// this source cannot see stay off.
+    public mutating func apply(_ tuning: DetectorTuning) {
+        func safe(_ value: Double?, _ range: ClosedRange<Double>) -> Double? {
+            value.flatMap { $0.isFinite ? min(range.upperBound, max(range.lowerBound, $0)) : nil }
+        }
+        if let scale = safe(tuning.peakRateScale, 0.5...2) {
+            minimumPeakRate *= scale
+            minimumBackswingRotation *= scale
+        }
+        if let ratio = safe(tuning.minimumPeakRatio, 1.05...2.5) { minimumPeakRatio = ratio }
+        if let share = safe(tuning.minimumPlanarity, 0.3...0.95) { minimumPlanarity = share }
+        if let fraction = safe(tuning.maximumSettleFraction, 0.2...1) { maximumSettleFraction = fraction }
+        if let fraction = safe(tuning.maximumAddressRateFraction, 0.1...1.5) {
+            // Full swings have no address limits of their own; this adds one for rotation only.
+            if maximumAddressRateFraction == nil { maximumAddressAcceleration = .infinity }
+            maximumAddressRateFraction = fraction
+        }
+    }
+
     private init(wristStroke: StrokeType) {
         switch wristStroke {
         case .full: break
@@ -82,7 +103,6 @@ public struct DetectorConfiguration: Sendable, Hashable {
             maximumSettleFraction = 0.45
         case .chip:
             minimumPeakRate = 1.8
-            minimumForwardRotationRatio = 1.3 // chips are often held off early
             minimumBackswingRotation = 0.25
             backswingDuration = 0.25...1.6
             tempoRatio = 1.05...6
@@ -114,6 +134,7 @@ public struct DetectorConfiguration: Sendable, Hashable {
 
     private init(hipStroke: StrokeType) {
         usesHipRotation = true
+        minimumForwardRotationRatio = 1.5
         baseConfidence = 0.6
         minimumPeakRatio = 1.2
         minimumPlanarity = 0.55
