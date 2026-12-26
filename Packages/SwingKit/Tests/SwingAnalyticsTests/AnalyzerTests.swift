@@ -71,10 +71,12 @@ import Testing
         var offsets: [SensorSource: ClockOffset] = [.watch: ClockOffset(offset: 0, uncertainty: 0.003)]
         var calibrations: [SensorSource: SensorCalibration] = [:]
         var edit: (inout UserSettings) -> Void = { _ in }
+        var shape: (inout SwingShapeFixture) -> Void = { _ in }
 
         func run(_ sources: Set<SensorSource> = [.watch, .phone, .headphones],
                  change: (inout MotionCapture) -> Void = { _ in }) throws -> SwingAnalysis {
-            let shape = SwingShapeFixture.full(hand)
+            var shape = SwingShapeFixture.full(hand)
+            self.shape(&shape)
             var capture = MotionCapture()
             // The watch X axis lies along the forearm.
             let arm = simd_normalize(Vector3(0, 0, -1) + shape.axis.z * shape.axis)
@@ -124,6 +126,65 @@ import Testing
         for kind in [MetricKind.downswingDuration, .swingDuration, .tempoRatio, .peakWristSpeed, .hipSwayIndicator] {
             #expect(right.metrics.first { $0.kind == kind }!.provenance == .estimated)
         }
+    }
+
+    /// Known rotations, both hands, and the watch worn with X toward the hand or the elbow.
+    @Test(arguments: Handedness.allCases, [-25.0, 0, 20])
+    func forearmRollAtImpactHasOneSign(hand: Handedness, roll: Double) throws {
+        for mount in [Quaternion.identity, Quaternion(angle: .pi, axis: Vector3(0, 1, 0))] {
+            var setup = Setup(hand: hand, shape: { $0.impactRoll = deg(roll) })
+            setup.watch.mount = mount
+            let m = try #require(try setup.run().metrics.first { $0.kind == .wristRotationAtImpact })
+            // 4° is what an impact estimate a few milliseconds off costs.
+            #expect(abs(m.value - roll) < 4, "\(m.value)")
+            #expect(m.provenance == .estimated)
+        }
+    }
+
+    @Test(arguments: Handedness.allCases)
+    func balanceAndHipsAtImpact(hand: Handedness) throws {
+        func value(_ a: SwingAnalysis, _ k: MetricKind) throws -> Double { try #require(a.metrics.first { $0.kind == k }).value }
+        let short = try Setup(hand: hand, shape: { $0.followAngle = deg(75) }).run()
+        #expect(abs(try value(short, .strokeBalance) - 0.5) < 0.06)
+        for lead in [0.0, 0.06] {
+            var setup = Setup(hand: hand)
+            setup.lead = lead
+            let shape = SwingShapeFixture.full(hand), q = shape.hip(shape.impact, lead: lead).0
+            let expected = hand.mirror * q.twist(about: Vector3(0, 0, 1)).degrees
+            #expect(abs(try value(setup.run(), .hipTurnAtImpact) - expected) < 4, "\(expected)")
+        }
+        // Without a live address there is nothing to compare impact with.
+        let late = try Setup(hand: hand).run { c in
+            c.streams[.watch] = c[.watch].filter { $0.timestamp > 1.62 }
+            c.streams[.phone] = c[.phone].filter { $0.timestamp > 1.62 }
+        }
+        #expect(!late.metrics.contains { $0.kind == .wristRotationAtImpact || $0.kind == .hipTurnAtImpact })
+    }
+
+    @Test(arguments: Handedness.allCases)
+    func pathSketches(hand: Handedness) throws {
+        for (stroke, base) in [(StrokeType.full, SwingShapeFixture.full(hand)), (.pitch, .pitch), (.chip, .chip), (.putt, .putt)] {
+            var shape = base
+            shape.hand = hand
+            let samples = SensorFixture(mount: Quaternion(angle: 1, axis: Vector3(1, 2, 3)), gyroNoise: 0.01, accelerationNoise: 0.01)
+                .sample(shape.duration, shape.wrist)
+            let swing = try #require(detect(samples, stroke: stroke).first)
+            let club: Club = [.full: .iron, .pitch: .pitch, .chip: .chip, .putt: .putter][stroke]!
+            let path = try #require(SwingAnalyzer().analyze(swing, capture: MotionCapture(streams: [.watch: samples]),
+                                                            context: AnalysisContext(club: club, settings: settings(hand))).path)
+            #expect(path.x.count == PathSketch.maximumPoints)
+            // Toward the target through impact, away from it at first, and up at both ends, for either hand.
+            #expect(path.x[path.impact + 1] > path.x[path.impact - 1], "\(stroke)")
+            #expect(path.x[path.top / 2] < path.x[0])
+            #expect(path.y[path.top] > path.y[0] && path.y.last! > path.y[path.impact])
+            // Back at the ball, within a tenth of the arc.
+            let size = path.x.max()! - path.x.min()!
+            #expect(hypot(path.x[path.impact], path.y[path.impact]) < 0.1 * size, "\(stroke)")
+            // An arm's length turned through the backswing angle.
+            let expected = Float(0.62 * 2 * sin(shape.backAngle / 2))
+            #expect(abs(hypot(path.x[path.top], path.y[path.top]) / expected - 1) < 0.15, "\(stroke)")
+        }
+        #expect(try Setup(hand: hand).run([.phone]).path == nil)
     }
 
     @Test func omitsWhatSensorsCannotSupport() throws {

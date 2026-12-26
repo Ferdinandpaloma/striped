@@ -11,7 +11,7 @@ import Testing
         .peakWristAngularVelocity: 5, .peakWristSpeed: 0.3, .peakWristAcceleration: 1.5, .swingPlaneAngle: 3,
         .wristRotationBackswing: 6, .wristRotationDownswing: 6, .headYawRange: 1, .headPitchRange: 1, .headRollRange: 1,
         .headPeakAngularVelocity: 4, .hipTurnBackswing: 1.5, .hipTurnDownswing: 3, .hipPeakAngularVelocity: 6,
-        .hipToWristLag: 15,
+        .hipToWristLag: 15, .hipTurnAtImpact: 3, .wristRotationAtImpact: 6,
     ]
 
     @Test(arguments: [Club.driver, .iron, .pitch, .chip, .putter], Handedness.allCases)
@@ -32,7 +32,11 @@ import Testing
                 }
                 let clip = recording.capture.clipped(to: (swing.timeline.address - 1)...(swing.timeline.finish + 0.5))
                 let result = analyzer.analyze(swing, capture: clip, context: context)
-                for (kind, expected) in truth.expected {
+                var expectations = truth.expected
+                // Hip turn is measured from the deepest point; from address it is the difference. The model returns the forearm to address.
+                expectations[.hipTurnAtImpact] = expectations[.hipTurnDownswing]! - expectations[.hipTurnBackswing]!
+                expectations[.wristRotationAtImpact] = 0
+                for (kind, expected) in expectations {
                     guard let m = result.metrics.first(where: { $0.kind == kind }) else { continue }
                     if abs(m.value - expected) > abs(worst[kind] ?? 0) { worst[kind] = m.value - expected }
                 }
