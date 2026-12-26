@@ -393,7 +393,10 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
             watchStatus = status
             watchVersion = .some(status.appVersion)
         }
-        guard let event = coordinator.receive(message) else { return updateStatus() }
+        guard let event = coordinator.receive(message) else {
+            if coordinator.hasPendingCommand, !ticker.isRunning { lastSave = arrival; startTicking() }
+            return updateStatus()
+        }
         switch event {
         case .start(let config):
             // The watch repeated itself; the controller already has this one.

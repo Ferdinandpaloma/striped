@@ -43,6 +43,8 @@ struct SessionMachine: Sendable {
     private var stopRequested = false
     /// Recently ended sessions; a late or repeated start for one of these is ignored.
     private var ended: [UUID] = []
+    /// Those that never started here because the sensors failed.
+    private var failed: Set<UUID> = []
 
     var linkPhase: WatchStatus.Phase {
         switch phase {
@@ -69,6 +71,7 @@ struct SessionMachine: Sendable {
         case .didFail:
             guard phase == .starting, let config else { return [] }
             let notify = origin == .local
+            failed.insert(config.sessionID)
             return (notify ? [.send(.stop(config.sessionID))] : []) + complete()
 
         case .pause(let id, let origin):
@@ -126,8 +129,12 @@ struct SessionMachine: Sendable {
 
     private mutating func start(_ config: WatchSessionConfig, _ origin: Origin) -> [Effect] {
         // The iPhone repeats a start until it sees a status, so answer instead of starting again.
-        guard config.sessionID != self.config?.sessionID, !ended.contains(config.sessionID) else {
-            return origin == .remote ? [.sendStatus] : []
+        guard config.sessionID != self.config?.sessionID else { return origin == .remote ? [.sendStatus] : [] }
+        guard !ended.contains(config.sessionID) else {
+            guard origin == .remote else { return [] }
+            // The iPhone still believes in a session that is over, for example because this watch's start reached it
+            // late. One that only failed here may go on without the watch.
+            return failed.contains(config.sessionID) ? [.sendStatus] : [.send(.stop(config.sessionID)), .sendStatus]
         }
         guard phase == .idle else {
             // The iPhone only starts a session it has already adopted, so its session wins.

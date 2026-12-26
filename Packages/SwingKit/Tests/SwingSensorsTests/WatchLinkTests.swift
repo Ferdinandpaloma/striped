@@ -242,12 +242,19 @@ private func synchronized(offset: TimeInterval) -> ClockSynchronizer {
         #expect(!k.isConfirmed && k.reconcile(now: 2) == [.start(c)])
     }
 
-    @Test func doesNotOverrideAnotherWristSession() {
+    @Test func practiceContinuesInOneSession() {
         var k = WatchSessionCoordinator()
         let mine = config(), wrist = config()
         _ = k.start(mine, now: 0)
         #expect(k.receive(.start(wrist)) == nil)
-        #expect(k.reconcile(now: 10, force: true).isEmpty)
+        #expect(k.reconcile(now: 10, force: true) == [.start(mine)]) // started on both while out of reach
+        // Ending it here ends it on the wrist, also when the watch never switched.
+        #expect(k.stop(now: 11) == [.stop(mine.sessionID), .stop(wrist.sessionID)])
+        #expect(k.hasPendingCommand && k.reconcile(now: 20) == [.stop(wrist.sessionID)])
+        #expect(k.receive(.start(wrist)) == nil) // held up on the way, and over by now
+        _ = k.receive(.status(WatchStatus(phase: .idle, sessionID: wrist.sessionID)))
+        _ = k.receive(.stop(mine.sessionID))
+        #expect(!k.hasPendingCommand && k.reconcile(now: 60, force: true).isEmpty)
     }
 }
 

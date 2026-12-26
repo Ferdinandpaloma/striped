@@ -97,7 +97,7 @@ private func config(_ club: Club = .iron, id: UUID = UUID()) -> WatchSessionConf
         check(m.handle(.stop(nil, .local)) == [.finish, .send(.stop(id))])
         check(m.handle(.stop(id, .remote)) == [])
         check(m.handle(.didStop) == [.sendStatus])
-        check(m.handle(.start(c, .remote)) == [.sendStatus]) // ended sessions never restart
+        check(m.handle(.start(c, .remote)) == [.send(.stop(id)), .sendStatus]) // ended sessions never restart
         check(m.linkSessionID == id)
         check(m.phase == .idle)
     }

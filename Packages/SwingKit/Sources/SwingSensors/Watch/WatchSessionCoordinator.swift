@@ -22,8 +22,8 @@ struct WatchSessionCoordinator: Sendable {
     /// Club from the newest status of the desired session; nil until one names it.
     private var watchClub: Club?
     private var pendingStop: UUID?
-    /// A session the watch was still running when a new one started here. The new one replaces it.
-    private var superseded: UUID?
+    /// Sessions that ended here. A watch that missed this, for example while out of reach, is told again.
+    private var ended: [UUID] = []
     private var lastSend: TimeInterval?
     private var attempts = 0
     private let backoff = ReconnectionMachine(configuration: {
@@ -39,7 +39,7 @@ struct WatchSessionCoordinator: Sendable {
         pendingStop = nil
         watchClub = nil
         isConfirmed = watch?.sessionID == config.sessionID && watch?.phase != .idle
-        superseded = watch?.sessionID == config.sessionID ? nil : watch?.sessionID
+        ended.removeAll { $0 == config.sessionID }
         return isConfirmed ? [] : send([.start(config)], now: now)
     }
 
@@ -61,15 +61,23 @@ struct WatchSessionCoordinator: Sendable {
         guard let id = desired?.config.sessionID else { return [] }
         desired = nil
         isConfirmed = false
+        // Ending practice here ends it on the wrist too, even when the watch had not switched to this session yet.
+        let other = watch.flatMap { $0.phase != .idle && $0.sessionID != id ? $0.sessionID : nil }
+        ended += [id] + (other.map { [$0] } ?? [])
+        ended.removeFirst(max(0, ended.count - 20))
         // Also when the watch last showed another session: it may be about to join this one.
         guard watch != Observed(sessionID: id, phase: .idle) else { return [] }
         pendingStop = id
-        return send([.stop(id)], now: now)
+        return send([.stop(id)] + (other.map { [.stop($0)] } ?? []), now: now)
     }
 
     /// Commands still unconfirmed. Call on reachability changes and periodically while reachable.
     mutating func reconcile(now: TimeInterval, force: Bool = false) -> [LinkMessage] {
         if !force, let lastSend, now - lastSend < backoff.delay(beforeAttempt: attempts) { return [] }
+        if desired == nil, let missedStop {
+            attempts += 1; lastSend = now
+            return [.stop(missedStop)]
+        }
         if let pendingStop {
             // Without confirmation a stop is repeated a few times, not forever.
             if attempts > 5 { self.pendingStop = nil; return [] }
@@ -79,8 +87,8 @@ struct WatchSessionCoordinator: Sendable {
         guard let desired else { return [] }
         let id = desired.config.sessionID
         guard let watch, watch.sessionID == id else {
-            // The golfer started a different session on the wrist: leave it alone.
-            if let watch, watch.phase != .idle, watch.sessionID != superseded { return [] }
+            // Also when the golfer started another session on the wrist while out of reach: practice goes on in one
+            // session, and what the watch recorded before is imported as its own.
             attempts += 1; lastSend = now
             return [.start(desired.config)]
         }
@@ -104,15 +112,17 @@ struct WatchSessionCoordinator: Sendable {
         watchClub = nil
         isConfirmed = false
         pendingStop = nil
-        superseded = nil
         lastSend = nil
     }
 
     /// Something still has to be confirmed by the watch.
-    var hasPendingCommand: Bool { pendingStop != nil }
+    var hasPendingCommand: Bool { pendingStop != nil || (desired == nil && missedStop != nil) }
+
+    /// A session the watch is still running although it ended here.
+    private var missedStop: UUID? { watch.flatMap { $0.phase != .idle && ended.contains($0.sessionID) ? $0.sessionID : nil } }
 
     /// The watch is running a session this iPhone does not have.
-    var isWatchRecordingAlone: Bool { desired == nil && pendingStop == nil && watch.map { $0.phase != .idle } ?? false }
+    var isWatchRecordingAlone: Bool { desired == nil && !hasPendingCommand && watch.map { $0.phase != .idle } ?? false }
 
     // MARK: From the watch
 
@@ -121,7 +131,8 @@ struct WatchSessionCoordinator: Sendable {
         case .start(let config):
             watch = Observed(sessionID: config.sessionID, phase: .recording)
             guard desired?.config.sessionID != config.sessionID else { isConfirmed = true; return nil }
-            return desired == nil ? .start(config) : nil
+            // A start that was held up must not bring back a session that has ended here since.
+            return desired == nil && !ended.contains(config.sessionID) ? .start(config) : nil
         case .pause(let id):
             return observe(id, .paused, wants: .recording) ? .pause(id) : nil
         case .resume(let id):

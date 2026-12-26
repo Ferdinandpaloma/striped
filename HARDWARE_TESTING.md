@@ -135,6 +135,7 @@ Use a range or a net, with nobody near you. Film from the side at 240 fps for pa
 - [ ] **14.1** Leave the iPhone behind and walk out of range. Make 5 swings, stay away for 5 minutes, then return. *Expect:* the watch shows "Saving on watch", then "Sending to iPhone". The swings are added once each.
 - [ ] **14.2** Turn the iPhone off. Record a short session on the watch and end it. Turn the iPhone on and open the app. *Expect:* the session appears within a few minutes.
 - [ ] **14.3** Start a workout in another app on the watch during a session. *Expect:* Swingwright shows "Keep wrist raised", because only one workout can run.
+- [ ] **14.4** Turn Bluetooth and Wi-Fi off on the iPhone, start a session on it, then start one on the watch too. Turn both on again. *Expect:* within about 30 seconds the watch joins the iPhone's session. What it recorded before appears as a session of its own. Ending on the iPhone ends both.
 
 *Look at:* the watch's second page. *Send:* the report from before and after reconnecting.
 

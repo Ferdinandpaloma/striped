@@ -26,6 +26,8 @@ let package = Package(
         // Symlink to Watch/Logic: compiled into the watch app, and here only so it can be tested on a Mac.
         .target(name: "WatchLogic", dependencies: ["SwingCore"]),
         .testTarget(name: "WatchLogicTests", dependencies: ["WatchLogic"]),
+        // Runs the watch's and the iPhone's halves of the link against each other.
+        .testTarget(name: "LinkTests", dependencies: ["WatchLogic", "SwingSensors"]),
         .testTarget(name: "SwingCoreTests", dependencies: ["SwingCore"]),
         .testTarget(name: "SwingAnalyticsTests", dependencies: ["SwingAnalytics", "SwingSimulation"]),
         .testTarget(name: "SwingSimulationTests", dependencies: ["SwingSimulation"]),
