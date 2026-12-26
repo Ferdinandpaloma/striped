@@ -56,6 +56,7 @@ import SwingStore
         await controller.start(club: .iron)
         rig.watch.emit(0..<8, impacts: [5])
         #expect(await eventually { controller.swings.count == 1 })
+        controller.uptime = { 8 }
         await controller.pause()
         #expect(controller.state == .paused)
         let elapsed = controller.elapsed()

@@ -50,6 +50,36 @@ import SwingStore
         let swings = await p.flush()
         #expect(swings.map(\.club) == [.driver])
     }
+
+    /// The watch delivers about a second late, so the change is known before the swing made ahead of it.
+    @Test func clubChangeAppliesFromItsOwnTime() async {
+        let p = pipeline(club: .driver)
+        await p.setClub(.putter, at: 6)
+        #expect(await p.ingest(batch(.watch, 0..<18, [5, 15])).map(\.club) == [.driver, .putter])
+    }
+
+    @Test func clockCorrectionDoesNotSilenceTheSensor() async {
+        let p = pipeline()
+        #expect(await p.ingest(batch(.watch, 1_000..<1_008, [1_005])).count == 1)
+        var swings: [SwingRecord] = []
+        for t in 100..<120 { swings += await p.ingest(batch(.watch, Double(t)..<Double(t + 1), [110])) }
+        #expect(swings.map(\.timeline.impact) == [110])
+        #expect(await p.hasLateData)
+        // The same data again, long after, is not another swing.
+        #expect(await p.ingest(batch(.watch, 1_000..<1_008, [1_005])).isEmpty)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func impossibleTimesAreSurvived() async {
+        let odd = [-1e300, 0, 1, .nan, 1e18, 1e300, .infinity].map {
+            MotionSample(timestamp: $0, attitude: .identity, rotationRate: .zero, userAcceleration: .zero, gravity: [0, 0, -1])
+        }
+        for samples in [odd, Array(odd.reversed())] {
+            let found = await SwingPipeline.reanalyze(
+                MotionCapture(streams: [.watch: samples, .phone: batch(.phone, 0..<9, [5]).samples]), sessionID: id, analyzer: FakeAnalyzer(),
+                context: AnalysisContext(club: .iron, settings: UserSettings()), startDate: Date(), isSimulated: false)
+            #expect(found.swings.count <= 1)
+        }
+    }
 }
 
 @Suite struct SimulatedPracticeTests {
