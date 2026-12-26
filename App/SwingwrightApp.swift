@@ -1,4 +1,11 @@
 import SwiftUI
+#if DEBUG
+import SwingAnalytics
+import SwingAudio
+import SwingSession
+import SwingSimulation
+import SwingStore
+#endif
 
 @main
 struct SwingwrightApp: App {
@@ -31,13 +38,25 @@ final class Launch {
     @ObservationIgnored private var activities: PracticeActivityManager?
 
     init() {
-        result = Result { try AppEnvironment.live() }
+        result = Result { try Self.environment() }
         connectActivities()
     }
 
     func retry() {
-        result = Result { try AppEnvironment.live() }
+        result = Result { try Self.environment() }
         connectActivities()
+    }
+
+    private static func environment() throws -> AppEnvironment {
+        #if DEBUG
+        if LaunchOptions.has("-sampleCoach") {
+            return AppEnvironment(
+                controller: PracticeController(store: try SwingStore(), analyzer: SwingAnalyzer(), coach: SampleCoach(), feedback: nil,
+                                               sources: [], simulatedSources: SimulatedSensors.makeSources()),
+                metronome: Metronome())
+        }
+        #endif
+        return try AppEnvironment.live()
     }
 
     private func connectActivities() {

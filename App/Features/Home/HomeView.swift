@@ -15,6 +15,7 @@ struct HomeView: View {
             Page {
                 if controller.settings.useSimulatedSensors { SimulatedBanner() }
                 startCard
+                GoalCard()
                 VStack(alignment: .leading, spacing: 12) {
                     SectionHeading("Sensors")
                     DeviceList()
@@ -22,7 +23,7 @@ struct HomeView: View {
                         Text("No sensors are ready. You can still explore the app: turn on simulated sensors in Settings.")
                             .font(.subheadline).foregroundStyle(Palette.inkSecondary)
                     }
-                    NavigationLink("Manage sensors", value: HomeRoute.devices).font(.headline).frame(minHeight: 44)
+                    NavigationLink("Manage sensors", value: DevicesLink()).font(.headline).frame(minHeight: 44)
                 }
                 if let error = library.loadError {
                     EmptyNote(title: "Sessions could not be loaded", message: error, symbol: "exclamationmark.triangle")
@@ -36,14 +37,11 @@ struct HomeView: View {
             }
             .navigationTitle("Swingwright")
             .appDestinations()
-            .navigationDestination(for: HomeRoute.self) { _ in DevicesView() }
             #if DEBUG
             .onAppear(perform: openRequestedScreen)
             #endif
         }
     }
-
-    private enum HomeRoute: Hashable { case devices }
 
     #if DEBUG
     @State private var hasOpened = false
@@ -55,8 +53,12 @@ struct HomeView: View {
         if LaunchOptions.has("-openCompare"), session.swings.count > 1 {
             path.append(CompareLink(first: session.swings[session.swings.count - 1].link, second: session.swings[0].link))
         }
+        if LaunchOptions.has("-openGoal") { path.append(GoalLink()) }
+        if LaunchOptions.has("-openDrills") { path.append(DrillLibraryLink()) }
+        if LaunchOptions.has("-openDrill"), let drill = controller.drills.first { path.append(DrillLink(drill: drill)) }
+        if LaunchOptions.has("-openMeasurement") { path.append(MeasurementLink(kind: .tempoRatio, scope: .club(.iron))) }
         if LaunchOptions.has("-openCamera") { path.append(CameraLink()) }
-        if LaunchOptions.has("-openDevices") { path.append(HomeRoute.devices) }
+        if LaunchOptions.has("-openDevices") { path.append(DevicesLink()) }
     }
     #endif
 
@@ -117,7 +119,7 @@ struct HomeView: View {
                 Card {
                     Text("Tempo with \(router.club.displayName.lowercased())").font(.cardHeading)
                     TrendChart(kind: .tempoRatio, points: points,
-                               targetRange: (target.tempoRatio - target.tempoTolerance)...(target.tempoRatio + target.tempoTolerance))
+                               target: MetricTarget.tempo.range(target))
                 }
             }
         }

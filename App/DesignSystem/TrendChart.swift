@@ -18,11 +18,12 @@ struct TrendPoint: Identifiable, Hashable {
     }
 }
 
-/// Session averages over time, with the golfer's target range when there is one.
+/// Session averages over time over the usual range, with the target as dashed lines.
 struct TrendChart: View {
     let kind: MetricKind
     let points: [TrendPoint]
-    var targetRange: ClosedRange<Double>?
+    var usual: ClosedRange<Double>?
+    var target: ClosedRange<Double>?
     @State private var selectedDate: Date?
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -41,10 +42,18 @@ struct TrendChart: View {
                     .font(.caption).foregroundStyle(Palette.inkSecondary)
             }
             Chart {
-                if let targetRange {
-                    RectangleMark(yStart: .value("Target low", targetRange.lowerBound), yEnd: .value("Target high", targetRange.upperBound))
-                        .foregroundStyle(Palette.good.opacity(0.14))
+                if let usual {
+                    RectangleMark(yStart: .value("Usual low", usual.lowerBound), yEnd: .value("Usual high", usual.upperBound))
+                        .foregroundStyle(Palette.neutralMark.opacity(0.25))
                         .accessibilityHidden(true)
+                }
+                if let target {
+                    ForEach(Array(Set([target.lowerBound, target.upperBound])), id: \.self) { value in
+                        RuleMark(y: .value("Target", value))
+                            .foregroundStyle(Palette.good)
+                            .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+                            .accessibilityHidden(true)
+                    }
                 }
                 ForEach(points) { point in
                     LineMark(x: .value("Date", point.date), y: .value(kind.displayName, point.value))
@@ -72,13 +81,21 @@ struct TrendChart: View {
             .chartXSelection(value: $selectedDate)
             .frame(height: typeSize.isAccessibilitySize ? 240 : 170)
             .accessibilityLabel("\(kind.displayName), session averages")
-            if targetRange != nil {
-                HStack(spacing: 6) {
-                    RoundedRectangle(cornerRadius: 2).fill(Palette.good.opacity(0.3)).frame(width: 12, height: 8).accessibilityHidden(true)
-                    Text("Your target range")
+            if usual != nil || target != nil {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 14) { legend }
+                    VStack(alignment: .leading, spacing: 4) { legend }
                 }
                 .font(.caption).foregroundStyle(Palette.inkSecondary)
             }
+        }
+    }
+
+    @ViewBuilder private var legend: some View {
+        if usual != nil { LegendItem(color: Palette.neutralMark.opacity(0.35), text: "Your usual range") }
+        if let target {
+            LegendItem(color: Palette.good, text: target.lowerBound == target.upperBound
+                ? "Target \(kind.formatted(target.lowerBound))" : "Target \(kind.formatted(target.lowerBound)) to \(kind.formatted(target.upperBound))")
         }
     }
 }

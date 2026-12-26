@@ -106,29 +106,20 @@ private struct ClubTargetEditor: View {
     @Environment(PracticeController.self) private var controller
 
     var body: some View {
-        let target = Binding(get: { controller.settings.targets(for: club) }, set: { controller.settings.targets[club] = $0 })
         SettingsForm {
             Section(heading: "Tempo") {
-                ValueSlider(title: "Ratio", value: target.tempoRatio, range: 1...5, step: 0.1, text: Format.ratio(target.wrappedValue.tempoRatio))
-                ValueSlider(title: "Allowed either side", value: target.tempoTolerance, range: 0.1...1, step: 0.1, text: String(format: "%.1f", target.wrappedValue.tempoTolerance))
-                ValueSlider(title: "Backswing time", value: target.backswingDuration, range: 0.3...1.6, step: 0.05, text: Format.seconds(target.wrappedValue.backswingDuration))
+                TargetControls(club: club, target: .tempo)
+                TargetControls(club: club, target: .backswing)
             }
             Section {
-                optional("Hip turn", target.hipTurnDegrees, starting: 45, range: 10...80)
-                optional("Most head rotation", target.maxHeadRotationDegrees, starting: 20, range: 2...45)
+                TargetControls(club: club, target: .hipTurn)
+                TargetControls(club: club, target: .headRotation)
             } header: { ListHeading("Body") } footer: { Text("Turn a target off if you don’t want feedback on it.") }
             Section {
                 Button("Restore defaults") { controller.settings.targets[club] = nil }.disabled(controller.settings.targets[club] == nil)
             }
         }
         .navigationTitle(club.displayName)
-    }
-
-    @ViewBuilder private func optional(_ title: String, _ value: Binding<Double?>, starting: Double, range: ClosedRange<Double>) -> some View {
-        Toggle(title, isOn: Binding(get: { value.wrappedValue != nil }, set: { value.wrappedValue = $0 ? starting : nil }))
-        if let current = value.wrappedValue {
-            ValueSlider(title: "\(title) target", value: Binding(get: { current }, set: { value.wrappedValue = $0 }), range: range, step: 1, text: String(format: "%.0f°", current))
-        }
     }
 }
 

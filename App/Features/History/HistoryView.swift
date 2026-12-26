@@ -17,7 +17,16 @@ struct HistoryView: View {
     @State private var mode = LaunchOptions.has("-progress") ? Mode.progress : .sessions
     @State private var period = Period.all
     @State private var club: Club?
+    @State private var pickedScope: ProgressScope?
     @State private var pendingDeletion: SessionRecord?
+
+    /// Real and simulated sessions are never mixed.
+    private var finished: [SessionRecord] { library.included(controller.settings).filter { $0.endDate != nil } }
+
+    /// Follows the latest session until the golfer picks something.
+    private var scope: ProgressScope {
+        pickedScope ?? finished.first.map { $0.club.stroke == .full ? .fullSwings : .club($0.club) } ?? .fullSwings
+    }
 
     private func filtered(_ sessions: [SessionRecord]) -> [SessionRecord] {
         let start = period.days.map { Date().addingTimeInterval(-$0 * 86_400) } ?? .distantPast
@@ -34,17 +43,23 @@ struct HistoryView: View {
                 }
                 .listRowBackground(Color.clear)
                 Section {
-                    Picker("Dates", selection: $period) { ForEach(Period.allCases) { Text($0.rawValue).tag($0) } }
-                    Picker("Club", selection: $club) {
-                        Text("All clubs").tag(Club?.none)
-                        ForEach(Club.allCases) { Text($0.displayName).tag(Club?.some($0)) }
+                    if mode == .sessions {
+                        Picker("Dates", selection: $period) { ForEach(Period.allCases) { Text($0.rawValue).tag($0) } }
+                        Picker("Club", selection: $club) {
+                            Text("All clubs").tag(Club?.none)
+                            ForEach(Club.allCases) { Text($0.displayName).tag(Club?.some($0)) }
+                        }
+                    } else {
+                        Picker("Swings", selection: Binding(get: { scope }, set: { pickedScope = $0 })) {
+                            ForEach(ProgressScope.all) { Text($0.title).tag($0) }
+                        }
                     }
                 }
                 .listRowBackground(Palette.card)
                 if let error = library.loadError {
                     Section { Label(error, systemImage: "exclamationmark.triangle") }
                 } else if mode == .sessions { sessionList } else {
-                    ProgressSections(sessions: filtered(library.included(controller.settings)), club: club)
+                    ProgressSections(sessions: finished, scope: scope)
                 }
             }
             .scrollContentBackground(.hidden)
@@ -84,102 +99,6 @@ struct HistoryView: View {
             } header: { ListHeading(month.formatted(.dateTime.month(.wide).year())) }
                 .listRowBackground(Palette.card)
         }
-    }
-}
-
-private struct ProgressSections: View {
-    let sessions: [SessionRecord]
-    let club: Club?
-    @Environment(PracticeController.self) private var controller
-    @State private var kind = MetricKind.tempoRatio
-
-    private var swings: [SwingRecord] { sessions.flatMap { $0.swings(with: club) } }
-
-    var body: some View {
-        if swings.isEmpty {
-            Section {
-                ContentUnavailableView("No progress to show yet", systemImage: "chart.xyaxis.line",
-                                       description: Text("Trends and personal bests appear once you have recorded swings. Simulated sessions are left out unless simulated sensors are on."))
-            }
-            .listRowBackground(Color.clear)
-        } else {
-            Section {
-                if controller.settings.useSimulatedSensors { SimulatedBanner(text: "Simulated sessions are included because simulated sensors are on.") }
-                let present = Set(swings.flatMap { $0.metrics.map(\.kind) })
-                Picker("Measurement", selection: $kind) {
-                    ForEach(MetricKind.allCases.filter { present.contains($0) || $0 == kind }) { Text($0.displayName).tag($0) }
-                }
-                let points = TrendPoint.points(kind, sessions: sessions, club: club)
-                if points.count >= 2 {
-                    TrendChart(kind: kind, points: points, targetRange: targetRange).padding(.vertical, 6)
-                } else {
-                    Text(points.isEmpty ? "None of these sessions measured this." : "One more session with this measurement will start a trend.")
-                        .foregroundStyle(Palette.inkSecondary)
-                }
-            } header: { ListHeading("Trend") } footer: {
-                if club == nil { Text("Each point is a session average across all clubs. Pick one club for a fairer comparison.") }
-                else { Text("Each point is a session average.") }
-            }
-            .listRowBackground(Palette.card)
-            Section {
-                ForEach(bests) { best in
-                    NavigationLink(value: best.session) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(best.title).font(.subheadline).foregroundStyle(Palette.inkSecondary)
-                            Text(best.value).font(.figure).monospacedDigit().foregroundStyle(Palette.ink)
-                            Text(best.detail).font(.caption).foregroundStyle(Palette.inkSecondary)
-                        }
-                        .accessibilityElement(children: .combine)
-                    }
-                }
-            } header: { ListHeading("Personal bests") }
-                .listRowBackground(Palette.card)
-        }
-    }
-
-    private var targetRange: ClosedRange<Double>? {
-        guard kind == .tempoRatio, let club else { return nil }
-        let target = controller.settings.targets(for: club)
-        return (target.tempoRatio - target.tempoTolerance)...(target.tempoRatio + target.tempoTolerance)
-    }
-
-    private struct Best: Identifiable { let title: String, value: String, detail: String, session: SessionLink; var id: String { title } }
-
-    private var bests: [Best] {
-        var result: [Best] = []
-        func day(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .omitted) }
-
-        let consistent = sessions.flatMap { session in
-            Club.allCases.filter { club == nil || $0 == club }.compactMap { c -> (Double, SessionRecord, Club)? in
-                guard let s = session.swings(with: c).statistics(.tempoRatio), s.count >= 5, let value = s.consistency else { return nil }
-                return (value, session, c)
-            }
-        }.max { $0.0 < $1.0 }
-        if let (value, session, c) = consistent {
-            result.append(Best(title: "Most consistent tempo", value: Format.percent(value), detail: "\(c.displayName), \(day(session.startDate))", session: SessionLink(id: session.id)))
-        }
-        // Longest run of on-target swings within a session.
-        var streak = (length: 0, session: SessionRecord?.none)
-        for session in sessions {
-            var run = 0
-            for swing in session.swings(with: club) {
-                run = swing.value(.tempoRatio).map(controller.settings.targets(for: swing.club).contains(tempo:)) == true ? run + 1 : 0
-                if run > streak.length { streak = (run, session) }
-            }
-        }
-        if let session = streak.session {
-            result.append(Best(title: "Longest on-target streak", value: Format.swings(streak.length), detail: day(session.startDate), session: SessionLink(id: session.id)))
-        }
-        for (title, kind) in [("Steadiest head", MetricKind.headStability), ("Fastest wrist rotation", .peakWristAngularVelocity)] {
-            if let swing = swings.filter({ $0.metric(kind) != nil }).max(by: { $0.value(kind)! < $1.value(kind)! }) {
-                result.append(Best(title: title, value: kind.formatted(swing.value(kind)!), detail: "\(swing.club.displayName), swing \(swing.index), \(day(swing.date))",
-                                   session: SessionLink(id: swing.sessionID)))
-            }
-        }
-        if let most = sessions.max(by: { $0.swings(with: club).count < $1.swings(with: club).count }) {
-            result.append(Best(title: "Most swings in a session", value: "\(most.swings(with: club).count)", detail: day(most.startDate), session: SessionLink(id: most.id)))
-        }
-        return result
     }
 }
 

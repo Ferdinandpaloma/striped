@@ -6,8 +6,10 @@ import SwingSession
 
 struct PracticeView: View {
     @Environment(PracticeController.self) private var controller
+    @Environment(Router.self) private var router
     var body: some View {
-        NavigationStack {
+        @Bindable var router = router
+        NavigationStack(path: $router.practicePath) {
             Group {
                 if controller.isActive { LivePracticeView() } else { PracticeSetupView() }
             }
@@ -29,7 +31,7 @@ struct PracticeSetupView: View {
             if controller.settings.useSimulatedSensors { SimulatedBanner() }
             VStack(alignment: .leading, spacing: 12) {
                 SectionHeading("Club")
-                ClubPicker(selection: $router.club)
+                ChipPicker("Club", selection: $router.club, options: Club.allCases.map { ($0, $0.displayName) })
                 Text("Target tempo \(Format.ratio(target.tempoRatio)), give or take \(String(format: "%.1f", target.tempoTolerance))")
                     .font(.subheadline).foregroundStyle(Palette.inkSecondary)
             }
@@ -73,29 +75,6 @@ struct WristSensorNotice: View {
     }
 }
 
-struct ClubPicker: View {
-    @Binding var selection: Club
-    var body: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                ForEach(Club.allCases) { club in
-                    let isSelected = club == selection
-                    Button(club.displayName) { selection = club }
-                        .font(.headline)
-                        .foregroundStyle(isSelected ? Palette.card : Palette.ink)
-                        .padding(.horizontal, 16).frame(minHeight: 46)
-                        .background(isSelected ? Palette.ink : Palette.card, in: .rect(cornerRadius: 10))
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(isSelected ? .isSelected : [])
-                }
-            }
-        }
-        .scrollIndicators(.hidden)
-        .scrollClipDisabled()
-        .accessibilityLabel("Club")
-    }
-}
-
 struct LivePracticeView: View {
     @Environment(PracticeController.self) private var controller
     @Environment(Router.self) private var router
@@ -107,6 +86,8 @@ struct LivePracticeView: View {
             if controller.session?.isSimulated == true { SimulatedBanner() }
             LiveHero()
             controls
+            GoalCard()
+            ActiveDrillCard()
             if let club = controller.session?.club { WristSensorNotice(club: club) }
             SensorStrip()
             LiveMetrics(swing: controller.latestSwing)
