@@ -3,12 +3,13 @@ import SwingCore
 import SwingSession
 
 struct OnboardingView: View {
-    enum Step: Int, CaseIterable { case welcome, golfer, watch, phone, permissions, calibrate }
+    enum Step: Int, CaseIterable { case welcome, golfer, watch, phone, headphones, permissions, calibrate }
 
     @Environment(PracticeController.self) private var controller
     @Environment(Router.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var step = Step.welcome
+    @Environment(\.verticalSizeClass) private var verticalSize
+    @State private var step = LaunchOptions.onboardingStep.flatMap(Step.init) ?? .welcome
     @State private var isPreparing = false
     @State private var hasPrepared = false
     @State private var calibrating: SensorSource?
@@ -22,6 +23,7 @@ struct OnboardingView: View {
                 case .golfer: golfer
                 case .watch: watch
                 case .phone: phone
+                case .headphones: headphones
                 case .permissions: permissions
                 case .calibrate: calibrate
                 }
@@ -120,6 +122,7 @@ struct OnboardingView: View {
     private var watch: some View {
         @Bindable var controller = controller
         return VStack(alignment: .leading, spacing: 20) {
+            art(.watch(controller.settings.watchWrist, controller.settings.watchCrown))
             SectionHeading("How do you wear your watch?", detail: "Tempo works on either wrist. Your lead wrist gives the best wrist readings.")
             ChoiceList(selection: $controller.settings.watchWrist, options: WristSide.allCases.reversed().map {
                 ($0, $0 == .left ? "Left wrist" : "Right wrist", $0 == controller.settings.handedness.leadWrist ? "Your lead wrist" : "Your trail wrist")
@@ -132,10 +135,28 @@ struct OnboardingView: View {
     private var phone: some View {
         @Bindable var controller = controller
         return VStack(alignment: .leading, spacing: 20) {
+            art(.phone(controller.settings.phonePlacement, controller.settings.handedness))
             SectionHeading("Where will your iPhone go?", detail: "It measures hip turn, so it needs to move with your pelvis. A snug fit works best.")
             ChoiceList(selection: $controller.settings.phonePlacement, options: PhonePlacement.allCases.map { ($0, $0.displayName, nil) })
             Text("You can leave the phone on your bag. You’ll still get tempo from your watch, but no hip readings.")
                 .font(.subheadline).foregroundStyle(Palette.inkSecondary)
+        }
+    }
+
+    private func art(_ subject: SetupArt.Subject) -> some View {
+        SetupArt(subject: subject).frame(maxWidth: .infinity).frame(height: verticalSize == .compact ? 84 : 150).background(Palette.card, in: .rect(cornerRadius: 16))
+    }
+
+    private var headphones: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            art(.headphones)
+            SectionHeading("Wear your headphones, if you have them", detail: "AirPods or Beats with head tracking measure how much your head turns.")
+            Card(spacing: 12) {
+                Label("Wear both, snug enough not to move", systemImage: "airpodspro")
+                Label("Hear your tempo after every swing", systemImage: "speaker.wave.2")
+                Label("Head turn only. They can’t sense your head sliding", systemImage: "info.circle")
+            }
+            .foregroundStyle(Palette.ink)
         }
     }
 
@@ -155,9 +176,11 @@ struct OnboardingView: View {
 
     private var calibrate: some View {
         VStack(alignment: .leading, spacing: 20) {
-            SectionHeading("Calibrate, if you like", detail: "Holding still at address for a few seconds makes angles more accurate. You can do this any time from Home.")
+            art(.address)
+            SectionHeading("Calibrate, if you like", detail: "Holding still at address for a few seconds gives angles a starting point. You can also do it later from the sensors on Home.")
             ForEach([SensorSource.watch, .headphones, .phone]) { source in
                 let usable = controller.devices[source]?.state.isUsable == true
+                VStack(alignment: .leading, spacing: 6) {
                 Button { calibrating = source } label: {
                     HStack {
                         Label(source.displayName, systemImage: source.symbol)
@@ -171,6 +194,10 @@ struct OnboardingView: View {
                 }
                 .buttonStyle(SecondaryButtonStyle())
                 .disabled(!usable)
+                if let step = source.nextStep(controller.devices[source]) {
+                    Text(step).font(.subheadline).foregroundStyle(Palette.inkSecondary).padding(.horizontal, 4)
+                }
+                }
             }
         }
     }

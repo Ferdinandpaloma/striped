@@ -5,10 +5,12 @@ struct ChipPicker<Value: Hashable>: View {
     let label: String
     @Binding var selection: Value
     let options: [(value: Value, title: String)]
+    let chip: Color
 
-    init(_ label: String, selection: Binding<Value>, options: [(Value, String)]) {
+    init(_ label: String, selection: Binding<Value>, options: [(Value, String)], chip: Color = Palette.card) {
         self.label = label
         _selection = selection
+        self.chip = chip
         self.options = options.map { (value: $0.0, title: $0.1) }
     }
 
@@ -21,8 +23,8 @@ struct ChipPicker<Value: Hashable>: View {
                         Button(option.title) { selection = option.value }
                             .font(.headline)
                             .foregroundStyle(isSelected ? Palette.card : Palette.ink)
-                            .padding(.horizontal, 16).frame(minHeight: 46)
-                            .background(isSelected ? Palette.ink : Palette.card, in: .rect(cornerRadius: 10))
+                            .padding(.horizontal, 13).padding(.vertical, 8).frame(minHeight: 46)
+                            .background(isSelected ? Palette.ink : chip, in: .rect(cornerRadius: 10))
                             .buttonStyle(.plain)
                             .accessibilityAddTraits(isSelected ? .isSelected : [])
                             .id(option.value)

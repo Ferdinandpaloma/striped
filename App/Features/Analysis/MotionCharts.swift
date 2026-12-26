@@ -54,9 +54,12 @@ extension View {
             }
         }
         .chartYAxis {
-            AxisMarks(values: .automatic(desiredCount: 3)) { _ in
+            AxisMarks(values: .automatic(desiredCount: 3)) { value in
                 AxisGridLine().foregroundStyle(Palette.line)
-                AxisValueLabel()
+                // One width, so stacked charts share a time axis.
+                if let number = value.as(Double.self) {
+                    AxisValueLabel { Text(number, format: .number.precision(.fractionLength(0))).frame(width: 40, alignment: .leading) }
+                }
             }
         }
     }

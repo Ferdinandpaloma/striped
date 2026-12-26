@@ -109,7 +109,7 @@ struct GoalCard: View {
                 if let progress = controller.goalProgress {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(progress.goal.kind.title).font(.cardHeading).foregroundStyle(Palette.ink)
+                            Text(progress.goal.kind.title).font(.cardHeading).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
                             Text(progress.levelText).font(.subheadline).foregroundStyle(Palette.inkSecondary)
                         }
                         Spacer()

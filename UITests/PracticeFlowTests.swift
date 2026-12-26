@@ -30,7 +30,7 @@ final class PracticeFlowTests: XCTestCase {
     func testOnboardingReachesHome() {
         launch()
         tap("Set up my sensors")
-        for _ in 0..<3 { tap("Continue") }
+        for _ in 0..<4 { tap("Continue") }
         tap("Not now")
         tap("Finish setup")
         XCTAssertTrue(app.staticTexts["Ready to practice?"].waitForExistence(timeout: 5))
@@ -62,6 +62,81 @@ final class PracticeFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["Edit swing 3"].waitForNonExistence(timeout: 5), "The remaining swings are renumbered")
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(text(containing: "2 swings").waitForExistence(timeout: 5))
+    }
+
+    func testChooseAndClearAGoal() {
+        launch("-skipOnboarding", "-simulated", "-openGoal")
+        let choice = text(containing: "Hit my tempo")
+        XCTAssertTrue(choice.waitForExistence(timeout: 30))
+        choice.tap()
+        XCTAssertTrue(app.staticTexts["Level 1 of 5"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(text(containing: "Hit my tempo, Level 1 of 5").waitForExistence(timeout: 5), "Home shows the goal")
+        text(containing: "Hit my tempo, Level 1 of 5").tap()
+        tap("Clear goal")
+        XCTAssertTrue(app.staticTexts["Clear this goal?"].waitForExistence(timeout: 5))
+        app.buttons.matching(NSPredicate(format: "label == 'Clear goal'")).allElementsBoundByIndex.last { $0.isHittable }?.tap()
+        XCTAssertTrue(app.staticTexts["What do you want to work on?"].waitForExistence(timeout: 5))
+    }
+
+    func testDrillStartsPracticeAndMissedSwingIsNoted() {
+        launch("-skipOnboarding", "-simulated", "-openDrills")
+        let drill = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Count it out'")).firstMatch
+        XCTAssertTrue(drill.waitForExistence(timeout: 30))
+        drill.tap()
+        tap("Start practice with this drill")
+        XCTAssertTrue(app.buttons["Remove drill"].waitForExistence(timeout: 10))
+        tap("Missed a swing")
+        XCTAssertTrue(text(containing: "1 missed swing noted").waitForExistence(timeout: 5))
+    }
+
+    func testMetronomeFollowsTheClub() {
+        launch("-skipOnboarding", "-simulated", "-startTab", "practice")
+        XCTAssertTrue(app.buttons["Iron"].waitForExistence(timeout: 30))
+        app.buttons["Iron"].tap()
+        XCTAssertTrue(text(containing: "for full swings").waitForExistence(timeout: 5))
+        app.buttons["Putting"].tap()
+        XCTAssertTrue(text(containing: "2.0 : 1 in").waitForExistence(timeout: 5))
+        app.buttons["Iron"].tap()
+        XCTAssertTrue(text(containing: "3.0 : 1 in").waitForExistence(timeout: 5))
+    }
+
+    func testLabelASwing() {
+        launch("-skipOnboarding", "-simulated", "-seedFixtures", "-openLatestSwing")
+        XCTAssertTrue(app.buttons["Add a label"].waitForExistence(timeout: 30))
+        app.buttons["Add a label"].tap()
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText("8 iron")
+        app.alerts.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons["Label: 8 iron"].waitForExistence(timeout: 5))
+    }
+
+    func testProgressOpensTrendAndTarget() {
+        launch("-skipOnboarding", "-simulated", "-seedFixtures", "-sampleCoach", "-startTab", "history", "-progress")
+        let row = app.buttons.matching(NSPredicate(format: "label == 'Tempo'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30))
+        XCTAssertTrue((row.value as? String ?? "").contains("usual range"))
+        row.tap()
+        XCTAssertTrue(app.staticTexts["Session averages"].waitForExistence(timeout: 5))
+        for _ in 0..<4 where !app.sliders["Ratio"].isHittable { app.swipeUp() }
+        XCTAssertTrue(app.sliders["Ratio"].isHittable, "The tempo target can be set here")
+    }
+
+    func testSessionTableListsEverySwing() {
+        launch("-skipOnboarding", "-simulated", "-seedFixtures", "-openLatestSession")
+        tap("All measurements", timeout: 30)
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Swing 1, Iron'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue((row.value as? String ?? "").contains("Backswing time"))
+    }
+
+    func testBackupReportsItsResult() {
+        launch("-skipOnboarding", "-simulated", "-seedFixtures", "-startTab", "settings", "-openBackup")
+        XCTAssertTrue(app.buttons["Choose a backup file"].waitForExistence(timeout: 30))
+        tap("Create a backup")
+        let result = app.buttons.matching(NSPredicate(format: "label IN {'Save or share it', 'Try again'}")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 15))
     }
 
     func testChipsAndPuttsAskForAWristSensor() {
@@ -111,6 +186,8 @@ final class PracticeFlowTests: XCTestCase {
         launch("-skipOnboarding", "-simulated", "-startTab", "practice")
         XCUIDevice.shared.orientation = .landscapeLeft
         tap("Start practice")
+        XCTAssertTrue(app.buttons["End"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["End"].isHittable, "Ending needs no scrolling in landscape")
         tap("End")
         XCTAssertTrue(app.buttons["End and see summary"].waitForExistence(timeout: 5))
     }

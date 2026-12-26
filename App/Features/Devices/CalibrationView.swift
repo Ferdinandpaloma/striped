@@ -11,6 +11,7 @@ struct CalibrationView: View {
     let source: SensorSource
     @Environment(PracticeController.self) private var controller
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var stage = Stage.intro
     @State private var run: Task<Void, Never>?
 
@@ -44,27 +45,31 @@ struct CalibrationView: View {
 
     private var intro: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Card(spacing: 14) {
-                ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text("\(index + 1)").font(.figure).foregroundStyle(Palette.persimmon)
-                        Text(step).foregroundStyle(Palette.ink)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
+            Card(spacing: 16) {
+                HowToStep(number: 1, art: wearing, text: place)
+                HowToStep(number: 2, art: .address, text: "Take your address position with a club and settle. You’ll hear ticks while you do.")
+                HowToStep(number: 3, art: .tone, text: "When the ticks stop, hold still until a tone tells you it’s done.")
             }
             Button("Start \(countdown)-second countdown", action: start).buttonStyle(PrimaryButtonStyle())
         }
     }
 
-    private var steps: [String] {
-        let place = switch source {
+    private var wearing: SetupArt.Subject {
+        switch source {
+        case .phone: .phone(controller.settings.phonePlacement, controller.settings.handedness)
+        case .watch: .watch(controller.settings.watchWrist, controller.settings.watchCrown)
+        case .headphones: .headphones
+        case .externalLeadArm, .externalTrailArm: .armSensor
+        }
+    }
+
+    private var place: String {
+        switch source {
         case .phone: "After you tap start, put your iPhone in your \(controller.settings.phonePlacement == .waistband ? "waistband or belt clip" : controller.settings.phonePlacement.displayName.lowercased())."
         case .watch: "Wear your watch the way you do when you play."
         case .headphones: "Put your headphones in and look where the ball would be."
         default: "Strap the sensor on so it can’t slip."
         }
-        return [place, "Take your normal address position with a club.", "Hold still when the ticking stops. A tone tells you it’s finished."]
     }
 
     private func large(_ title: String, _ message: String) -> some View {
@@ -103,7 +108,7 @@ struct CalibrationView: View {
         run?.cancel()
         run = Task {
             for n in stride(from: countdown, to: 0, by: -1) {
-                withAnimation { stage = .countdown(n) }
+                withAnimation(reduceMotion ? nil : .default) { stage = .countdown(n) }
                 AudioServicesPlaySystemSound(1103)
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 try? await Task.sleep(for: .seconds(1))

@@ -8,7 +8,7 @@ struct SwingTable: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .subheadline) private var rowHeight = 44.0
     @ScaledMetric(relativeTo: .subheadline) private var headerHeight = 62.0
-    @ScaledMetric(relativeTo: .subheadline) private var columnWidth = 104.0
+    @ScaledMetric(relativeTo: .subheadline) private var columnWidth = 116.0
     @State private var picked = MetricKind.tempoRatio
 
     /// Tempo first, then the order used on the swing screen. Only what these swings measured.

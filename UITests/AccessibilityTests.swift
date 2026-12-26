@@ -15,10 +15,36 @@ final class AccessibilityTests: XCTestCase {
 
     func testDetailScreens() throws {
         try audit([
-            ("Progress", "Each point is a session average", ["-startTab", "history", "-progress"]),
+            ("Progress", "Averages so far", ["-startTab", "history", "-progress"]),
             ("Sensors", "Arm sensors", ["-openDevices"]),
-            ("Session", "Average backswing", ["-openLatestSession"]),
+            ("Session", "Averages", ["-openLatestSession"]),
             ("Swing", "Phases", ["-openLatestSwing"]),
+        ])
+    }
+
+    func testGoalsAndDrills() throws {
+        try audit([
+            ("Goal choice", "What do you want to work on?", ["-openGoal"]),
+            ("Goal", "Change goal", ["-openGoal", "-goal", "steadyTempo", "-sampleCoach"]),
+            ("Drills", "Count it out", ["-openDrills"]),
+            ("Drill", "Start practice with this drill", ["-openDrill"]),
+        ])
+    }
+
+    func testComparisons() throws {
+        try audit([
+            ("Usual ranges", "Your usual range", ["-startTab", "history", "-progress", "-sampleCoach"]),
+            ("Measurement", "Session averages", ["-openMeasurement", "-sampleCoach"]),
+            ("Swing table", "All measurements", ["-openLatestSession", "-table", "-seedTwoClubs"]),
+            ("Putting stroke", "Stroke path", ["-openLatestSwing", "-seedPutts", "-sampleCoach"]),
+        ])
+    }
+
+    func testSettingsScreensAndLivePractice() throws {
+        try audit([
+            ("Backup", "Create a backup", ["-startTab", "settings", "-openBackup"]),
+            ("Sounds", "Listen for club names", ["-startTab", "settings", "-openAudio"]),
+            ("Live practice", "Missed a swing", ["-autoStart", "-goal", "tempoOnTarget"]),
         ])
     }
 
@@ -33,17 +59,20 @@ final class AccessibilityTests: XCTestCase {
             XCTAssertTrue(expected.waitForExistence(timeout: 30), "\(name) did not show “\(text)”")
             sleep(3)
             let tabBar = app.tabBars.firstMatch.frame
+            let window = app.windows.firstMatch.frame
             try app.performAccessibilityAudit { issue in
                 let frame = issue.element?.frame ?? .zero
                 // Content scrolling under the translucent tab bar is measured through it.
                 if issue.auditType == .contrast, frame.maxY > tabBar.minY - 24 { return true }
+                // Part of a sideways-scrolling row that is off the screen cannot be measured.
+                if issue.auditType == .contrast, !window.contains(frame) { return true }
                 // Reported for plain system text styles whose size is the same in neighbouring categories.
                 if issue.compactDescription.contains("partially unsupported") { return true }
                 // Read-only text has no tap target, and an issue without an element cannot be traced.
                 if issue.auditType == .hitRegion, issue.element?.elementType == .other { return true }
                 if issue.element == nil { return true }
                 // Seen in full at the largest sizes; the audit misreads wrapped list rows and menu pickers.
-                let readable = ["Simulated sessions are included", "Right-handed", "Lead pocket"]
+                let readable = ["These numbers come from", "All full swings", "Right-handed", "Lead pocket", "Elapsed time"]
                 if issue.auditType == .textClipped, let label = issue.element?.label, readable.contains(where: label.hasPrefix) { return true }
                 let element = issue.element.map { "\($0.elementType.rawValue) “\($0.label)” \(frame)" } ?? "no element"
                 problems.append("\(name): \(issue.compactDescription) | \(element)")

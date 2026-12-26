@@ -161,7 +161,7 @@ struct ConfidenceBadge: View {
 }
 
 struct SimulatedBanner: View {
-    var text = "Simulated sensors. These swings are generated, not yours."
+    var text = "Simulated sensors, so these are not your swings."
     var body: some View {
         Label(text, systemImage: "waveform.path")
             .font(.subheadline)
@@ -175,6 +175,13 @@ struct SimulatedBanner: View {
 
 /// List section header; the system's grey is too faint on `canvas`.
 struct ListHeading: View {
+    let text: String
+    nonisolated init(_ text: String) { self.text = text }
+    var body: some View { Text(text).foregroundStyle(Palette.inkSecondary) }
+}
+
+/// List section footer, for the same reason.
+struct ListFooter: View {
     let text: String
     nonisolated init(_ text: String) { self.text = text }
     var body: some View { Text(text).foregroundStyle(Palette.inkSecondary) }
