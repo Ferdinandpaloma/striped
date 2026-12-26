@@ -130,6 +130,30 @@ import SwingStore
         await rig.controller.stop()
     }
 
+    @Test func goalLabelsFlagsAndDiagnosticsFollowTheSession() async throws {
+        let rig = try Rig(sources: [.watch])
+        await rig.controller.bootstrap()
+        await rig.controller.setGoal(.tempoOnTarget)
+        await rig.controller.start(club: .iron)
+        rig.watch.emit(0..<8, impacts: [5])
+        #expect(await eventually { rig.controller.swings.count == 1 })
+        #expect(rig.controller.goalProgress?.hits == 1)
+        let stream = try #require(rig.controller.diagnostics[.watch])
+        #expect(stream.sampleCount > 0 && stream.missingSamples == 0 && stream.outOfOrderSamples == 0)
+        await rig.controller.setLabel(" 7 iron ", swing: rig.controller.swings[0])
+        await rig.controller.flagMissedSwing()
+        await rig.controller.stop()
+        let record = try #require(rig.controller.session)
+        #expect(record.swings[0].label == "7 iron")
+        #expect(record.events?.map(\.kind).contains(.flaggedMissed) == true)
+        #expect(record.events?.contains { $0.kind == .detected } == true)
+        await rig.controller.deleteSwing(record.swings[0])
+        #expect(rig.controller.session?.events?.last?.kind == .flaggedFalse)
+        #expect(rig.controller.goalProgress?.hits == 0)
+        await rig.controller.setGoal(nil)
+        #expect(rig.controller.goalProgress == nil)
+    }
+
     @Test func clubChangeReachesTheWatch() async throws {
         let rig = try Rig(sources: [.watch])
         await rig.controller.start(club: .iron)

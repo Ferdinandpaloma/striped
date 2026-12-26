@@ -16,6 +16,9 @@ public struct WatchSessionConfig: Codable, Sendable, Hashable {
     public var saveWorkout: Bool
     /// A few seconds of stillness: no swing counting, haptics, workout record or later backfill.
     public var isCalibration: Bool
+    /// By `StrokeType` raw value. nil from an older iPhone app.
+    public var detectorTuning: [String: DetectorTuning]?
+    public var goalTitle: String?
 
     public init(sessionID: UUID, startDate: Date, club: Club, settings: UserSettings, isCalibration: Bool = false) {
         self.sessionID = sessionID
@@ -30,6 +33,8 @@ public struct WatchSessionConfig: Codable, Sendable, Hashable {
         hapticsEnabled = settings.audio.hapticsEnabled
         saveWorkout = settings.saveWorkouts && !isCalibration
         self.isCalibration = isCalibration
+        detectorTuning = settings.detectorTuning
+        goalTitle = settings.goal?.kind.title
     }
 
     /// The same session continued with another club.
@@ -51,10 +56,13 @@ public struct WatchStatus: Codable, Sendable, Hashable {
     public var pendingBatches: Int
     /// Club the live preview is tuned for; lets the iPhone notice a lost club change.
     public var club: Club?
+    /// Marketing version of the watch app, to spot a mismatch. nil from an older watch app.
+    public var appVersion: String?
     public init(phase: Phase, sessionID: UUID? = nil, sampleRate: Double = 0, batteryLevel: Double? = nil, pendingBatches: Int = 0,
-                club: Club? = nil) {
+                club: Club? = nil, appVersion: String? = nil) {
         self.phase = phase; self.sessionID = sessionID; self.sampleRate = sampleRate
         self.batteryLevel = batteryLevel; self.pendingBatches = pendingBatches; self.club = club
+        self.appVersion = appVersion
     }
 }
 
@@ -62,8 +70,10 @@ public struct SwingSummary: Codable, Sendable, Hashable {
     public var count: Int
     public var tempoRatio: Double?
     public var isOnTarget: Bool?
-    public init(count: Int, tempoRatio: Double?, isOnTarget: Bool?) {
-        self.count = count; self.tempoRatio = tempoRatio; self.isOnTarget = isOnTarget
+    public var path: PathSketch?
+    public var goal: GoalProgress?
+    public init(count: Int, tempoRatio: Double?, isOnTarget: Bool?, path: PathSketch? = nil, goal: GoalProgress? = nil) {
+        self.count = count; self.tempoRatio = tempoRatio; self.isOnTarget = isOnTarget; self.path = path; self.goal = goal
     }
 }
 

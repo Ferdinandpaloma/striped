@@ -62,6 +62,8 @@ public struct CoachingEngine: Coaching {
         }
     }
 
+    public var drills: [Drill] { [.countedTempo, .brushThrough, .sameSwingThree, .lowAndSlow, .flowingStart, .pauseAtTop, .watchTheSpot, .beltBuckle, .stepThrough, .halfSpeedPath] }
+
     // MARK: Rules
 
     private func tempoTarget(_ data: Data, _ targets: SwingTargets) -> [Finding] {

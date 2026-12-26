@@ -124,6 +124,9 @@ public actor SwingStore: SessionStoring {
         do { return try recordings.capture(sessionID, in: range) } catch { throw Self.failure("The motion recording could not be read.", error) }
     }
 
+    public func backup() async throws -> URL { throw SwingError.invalidState("Backup is not available.") }
+    public func restore(from url: URL) async throws -> Int { throw SwingError.invalidState("Restore is not available.") }
+
     /// Oldest session first.
     public func export(sessionIDs: [UUID], format: ExportFormat) async throws -> URL {
         let wanted = Set(sessionIDs)

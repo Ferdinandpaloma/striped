@@ -76,6 +76,7 @@
 		095E42DC0C8E6EC4867A5EDC /* SwingwrightWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SwingwrightWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		1D9F58A2D52A64168048433E /* SwingKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = SwingKit; path = Packages/SwingKit; sourceTree = SOURCE_ROOT; };
 		2AE915B233475C72BA5DA5D2 /* SwingwrightWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = SwingwrightWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		66B0D1045F2C2C0FD3281E02 /* Project.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Project.xcconfig; sourceTree = "<group>"; };
 		8E528407CED284003BE065A8 /* SwingwrightUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = SwingwrightUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		9936F9769509A6825194D047 /* Swingwright.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Swingwright.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -165,6 +166,14 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		275DF3E3CA763FD5686AB105 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				66B0D1045F2C2C0FD3281E02 /* Project.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
 		28E1679AB28031A7AD3E4D4A /* Products */ = {
 			isa = PBXGroup;
 			children = (
@@ -180,6 +189,7 @@
 			isa = PBXGroup;
 			children = (
 				A581D8F6B5ABB58F75A62C65 /* App */,
+				275DF3E3CA763FD5686AB105 /* Config */,
 				DFF31E52F759F6475970D5CB /* Packages */,
 				C0D4029DA78B5F1098FF233E /* Shared */,
 				CD8DA269D0C8DC5DBDEB77E3 /* UITests */,
@@ -486,6 +496,7 @@
 		6B4FE499516BD4298BB388CF /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Config/Widgets.entitlements;
 				INFOPLIST_FILE = "Config/Widgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -530,6 +541,7 @@
 		};
 		AC3273EA5C8977AA8F873091 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 66B0D1045F2C2C0FD3281E02 /* Project.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -598,6 +610,7 @@
 		BC866B6CC521C63C581A9A3A /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Config/Widgets.entitlements;
 				INFOPLIST_FILE = "Config/Widgets-Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -629,6 +642,7 @@
 		};
 		F364BEF0FEF478408701B556 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 66B0D1045F2C2C0FD3281E02 /* Project.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;

@@ -225,6 +225,7 @@ struct ExportView: View {
         switch format {
         case .csv: "One row for each swing. Opens in Numbers or Excel."
         case .json: "Sessions, swings and measurements for use in other software."
+        case .rawCSV: "One row for each sensor reading. This file can be large."
         case .jsonWithRaw: "Everything, including sensor readings. This file can be large."
         }
     }

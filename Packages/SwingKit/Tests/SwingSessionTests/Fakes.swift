@@ -43,6 +43,12 @@ struct FakeCoach: Coaching {
         [CoachingInsight(ruleID: "count", severity: .info, title: "Count", explanation: "",
                          evidence: "\(session.swings.count) swings, \(history.count) earlier", confidence: 1)]
     }
+    func progress(for goal: PracticeGoal, sessions: [SessionRecord], settings: UserSettings) -> GoalProgress {
+        GoalProgress(goal: goal, level: 1, isComplete: false, currentSet: sessions.flatMap(\.swings).map { _ in true },
+                     requiredHits: 6, requirement: "Any swing")
+    }
+    func usual(for stroke: StrokeType, sessions: [SessionRecord]) -> [UsualRange] { [] }
+    var drills: [Drill] { [] }
 }
 
 @MainActor final class FakeFeedback: FeedbackDelivering {

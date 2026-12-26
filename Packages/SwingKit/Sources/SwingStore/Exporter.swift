@@ -13,10 +13,10 @@ enum Exporter {
             "\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits)-\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased))\(minute: .twoDigits)\(second: .twoDigits)",
             locale: Locale(identifier: "en_US_POSIX"), timeZone: .current, calendar: Calendar(identifier: .gregorian)))
         let name = "Swingwright-\(stamp)-\(UUID().uuidString.prefix(4))\(format == .jsonWithRaw ? "-raw" : "")"
-        let url = folder.appending(path: name + (format == .csv ? ".csv" : ".json"))
+        let url = folder.appending(path: name + ([.csv, .rawCSV].contains(format) ? ".csv" : ".json"))
         do {
             switch format {
-            case .csv: try Data(csv(sessions).utf8).write(to: url, options: .atomic)
+            case .csv, .rawCSV: try Data(csv(sessions).utf8).write(to: url, options: .atomic)
             case .json: try writeJSON(sessions, to: url, raw: nil)
             case .jsonWithRaw: try writeJSON(sessions, to: url, raw: raw)
             }

@@ -14,6 +14,12 @@ public protocol MotionSource: AnyObject, Sendable {
     func resume() async
     func stop() async
     func clockOffset() async -> ClockOffset
+    /// Details for the diagnostics screen.
+    func diagnostics() async -> [DiagnosticItem]
+}
+
+extension MotionSource {
+    public func diagnostics() async -> [DiagnosticItem] { [] }
 }
 
 /// Streaming detector for one source. Samples must arrive in time order.
@@ -22,6 +28,12 @@ public protocol SwingDetecting: Sendable {
     /// Phase in progress, for live display.
     var currentPhase: SwingPhase? { get }
     mutating func reset()
+    /// Decisions since the last call.
+    mutating func takeEvents() -> [DetectionEvent]
+}
+
+extension SwingDetecting {
+    public mutating func takeEvents() -> [DetectionEvent] { [] }
 }
 
 public struct AnalysisContext: Sendable {
@@ -39,8 +51,9 @@ public struct SwingAnalysis: Sendable, Hashable {
     public var metrics: [Metric]
     public var quality: [StreamQuality]
     public var confidence: Double
-    public init(metrics: [Metric], quality: [StreamQuality], confidence: Double) {
-        self.metrics = metrics; self.quality = quality; self.confidence = confidence
+    public var path: PathSketch?
+    public init(metrics: [Metric], quality: [StreamQuality], confidence: Double, path: PathSketch? = nil) {
+        self.metrics = metrics; self.quality = quality; self.confidence = confidence; self.path = path
     }
 }
 
@@ -55,6 +68,20 @@ public protocol SwingAnalyzing: Sendable {
 public protocol Coaching: Sendable {
     /// `history` holds earlier sessions, newest first.
     func insights(for session: SessionRecord, history: [SessionRecord], settings: UserSettings) -> [CoachingInsight]
+    /// Sessions in any order. Only swings after the goal's start count.
+    func progress(for goal: PracticeGoal, sessions: [SessionRecord], settings: UserSettings) -> GoalProgress
+    /// Normal ranges for one kind of stroke, from the latest sessions that used it. Metrics without enough data are absent.
+    func usual(for stroke: StrokeType, sessions: [SessionRecord]) -> [UsualRange]
+    /// Every drill the coach can suggest.
+    var drills: [Drill] { get }
+}
+
+/// Hears club names spoken before a shot.
+@MainActor
+public protocol ShotLabelListening: AnyObject {
+    /// Starts listening; `onLabel` gets the words to show and the matching club. Throws a `SwingError` when not permitted.
+    func start(onLabel: @escaping @MainActor (String, Club) -> Void) async throws
+    func stop()
 }
 
 @MainActor
@@ -87,6 +114,10 @@ public protocol SessionStoring: Sendable {
 
     /// Writes a temporary file and returns its URL.
     func export(sessionIDs: [UUID], format: ExportFormat) async throws -> URL
+    /// Everything needed to move to another iPhone: sessions, raw recordings, settings and calibrations.
+    func backup() async throws -> URL
+    /// Adds the sessions of a backup that are not here yet, and returns how many. Existing data is never replaced.
+    func restore(from url: URL) async throws -> Int
 }
 
 public enum ExportFormat: String, Sendable, CaseIterable, Identifiable {
@@ -96,6 +127,8 @@ public enum ExportFormat: String, Sendable, CaseIterable, Identifiable {
     case json
     /// JSON plus raw samples.
     case jsonWithRaw
+    /// One row per raw sample.
+    case rawCSV
     public var id: String { rawValue }
 }
 

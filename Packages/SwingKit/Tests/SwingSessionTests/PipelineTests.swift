@@ -89,7 +89,7 @@ import SwingStore
         settings.watchWrist = hand.leadWrist
         let swings = await SwingPipeline.reanalyze(
             recording.capture.applying([.droppedSamples(.watch, fraction: 0.02)]), sessionID: UUID(), analyzer: SwingAnalyzer(),
-            context: AnalysisContext(club: club, settings: settings), startDate: Date(), isSimulated: true)
+            context: AnalysisContext(club: club, settings: settings), startDate: Date(), isSimulated: true).swings
         #expect(swings.count == recording.swings.count)
         for (found, truth) in zip(swings, recording.swings) { #expect(abs(found.timeline.impact - truth.timeline.impact) < 0.1) }
     }

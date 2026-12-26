@@ -3,6 +3,8 @@ options:
   bundleIdPrefix: com.ferdinandpaloma
   deploymentTarget: { iOS: "17.0", watchOS: "10.0" }
   createIntermediateGroups: true
+# Signing team: copy Config/Local.xcconfig.example to Config/Local.xcconfig (git-ignored).
+configFiles: { Debug: Config/Project.xcconfig, Release: Config/Project.xcconfig }
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -47,11 +49,15 @@ targets:
         NSMotionUsageDescription: Motion from your iPhone and headphones is used on this device to estimate hip turn and head movement during swings.
         NSBluetoothAlwaysUsageDescription: Bluetooth connects optional arm motion sensors.
         NSCameraUsageDescription: The camera is used only in Camera mode to estimate body pose. Video is processed on this device.
+        NSMicrophoneUsageDescription: If you turn on spoken club names, the microphone listens for them during practice. Audio is not recorded or sent anywhere.
+        NSSpeechRecognitionUsageDescription: Spoken club names are recognized on this device to label your shots.
         NSHealthShareUsageDescription: Workout access lets practice sessions keep recording motion in the background.
         NSHealthUpdateUsageDescription: Practice sessions can be saved as golf workouts if you turn that on.
     entitlements:
       path: Config/App.entitlements
-      properties: { com.apple.developer.healthkit: true }
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.security.application-groups: [group.com.ferdinandpaloma.swingwright]
   SwingwrightWatch:
     type: application
     platform: watchOS
@@ -96,6 +102,9 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension: { NSExtensionPointIdentifier: com.apple.widgetkit-extension }
+    entitlements:
+      path: Config/Widgets.entitlements
+      properties: { com.apple.security.application-groups: [group.com.ferdinandpaloma.swingwright] }
   SwingwrightUITests:
     type: bundle.ui-testing
     platform: iOS

@@ -100,8 +100,12 @@ public struct AudioSettings: Codable, Sendable, Hashable {
     /// 0...1
     public var volume = 0.8
     public var hapticsEnabled = true
+    /// Listens for a spoken club name before a shot, such as "seven iron". Uses the microphone.
+    public var spokenLabelsEnabled = false
     public init() {}
 }
+
+public enum MetronomeSound: String, Codable, Sendable, CaseIterable { case tones, wood }
 
 public struct MetronomeSettings: Codable, Sendable, Hashable {
     /// Backswing : downswing.
@@ -111,6 +115,7 @@ public struct MetronomeSettings: Codable, Sendable, Hashable {
     /// Pause between cycles, seconds.
     public var restDuration = 2.0
     public var hapticsEnabled = false
+    public var sound = MetronomeSound.tones
     public init() {}
     public var backswingDuration: Double { swingDuration * ratio / (ratio + 1) }
     public var downswingDuration: Double { swingDuration / (ratio + 1) }
@@ -130,6 +135,9 @@ public struct UserSettings: Codable, Sendable, Hashable {
     public var keepRawRecordings = true
     public var saveWorkouts = false
     public var useSimulatedSensors = false
+    public var goal: PracticeGoal?
+    /// By `StrokeType` raw value.
+    public var detectorTuning: [String: DetectorTuning] = [:]
     public init() {}
 
     public var watchIsOnLeadWrist: Bool { watchWrist == handedness.leadWrist }

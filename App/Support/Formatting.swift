@@ -124,6 +124,9 @@ extension MetricKind {
         case .hipPeakAngularVelocity: "The fastest your hips turned."
         case .hipTiltRange: "How much your pelvis tilted during the swing."
         case .hipSwayIndicator: "Sideways push at the hips. It shows force, not distance moved."
+        case .wristRotationAtImpact: "How far your forearm is rolled at estimated impact, compared with address. Positive is more closed. This is your arm, not the clubface."
+        case .strokeBalance: "How far you rotate through compared with back. 1.0 : 1 is an even stroke."
+        case .hipTurnAtImpact: "How far your hips are open toward the target at estimated impact, compared with address."
         case .hipToWristLag: "Time between peak hip speed and peak wrist speed. A positive number means your hips peaked first."
         }
     }

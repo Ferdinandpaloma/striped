@@ -109,13 +109,17 @@ public struct SwingRecord: Codable, Sendable, Hashable, Identifiable {
     public var isSimulated: Bool
     /// Golfer-marked rehearsal; excluded from averages.
     public var isPracticeSwing: Bool
+    /// The golfer's own words, for example "7 iron".
+    public var label: String?
+    public var path: PathSketch?
 
     public init(id: UUID = UUID(), sessionID: UUID, index: Int, date: Date, club: Club, timeline: SwingTimeline,
                 metrics: [Metric], quality: [StreamQuality], confidence: Double,
-                isSimulated: Bool = false, isPracticeSwing: Bool = false) {
+                isSimulated: Bool = false, isPracticeSwing: Bool = false, label: String? = nil, path: PathSketch? = nil) {
         self.id = id; self.sessionID = sessionID; self.index = index; self.date = date; self.club = club
         self.timeline = timeline; self.metrics = metrics; self.quality = quality
         self.confidence = confidence; self.isSimulated = isSimulated; self.isPracticeSwing = isPracticeSwing
+        self.label = label; self.path = path
     }
 
     public func metric(_ kind: MetricKind) -> Metric? { metrics.first { $0.kind == kind } }
@@ -136,13 +140,16 @@ public struct SessionRecord: Codable, Sendable, Hashable, Identifiable {
     public var notes: String
     /// Impact times of detections the golfer deleted, so reanalysis does not bring them back.
     public var removedImpacts: [TimeInterval]
+    /// Detector decisions and golfer flags, for tuning. nil in sessions recorded before these were kept.
+    public var events: [DetectionEvent]?
 
     public init(id: UUID = UUID(), startDate: Date, endDate: Date? = nil, activeDuration: TimeInterval = 0, club: Club,
                 swings: [SwingRecord] = [], sources: [SensorSource] = [], isSimulated: Bool = false,
-                insights: [CoachingInsight] = [], notes: String = "", removedImpacts: [TimeInterval] = []) {
+                insights: [CoachingInsight] = [], notes: String = "", removedImpacts: [TimeInterval] = [], events: [DetectionEvent]? = nil) {
         self.id = id; self.startDate = startDate; self.endDate = endDate; self.activeDuration = activeDuration
         self.club = club; self.swings = swings; self.sources = sources; self.isSimulated = isSimulated
         self.insights = insights; self.notes = notes; self.removedImpacts = removedImpacts
+        self.events = events
     }
 }
 
@@ -198,5 +205,13 @@ public struct CoachingInsight: Codable, Sendable, Hashable, Identifiable {
 public struct Drill: Codable, Sendable, Hashable {
     public var name: String
     public var steps: [String]
-    public init(name: String, steps: [String]) { self.name = name; self.steps = steps }
+    /// One line on what it trains.
+    public var purpose: String?
+    /// Metric it aims to change.
+    public var metric: MetricKind?
+    /// Strokes it suits; nil means any.
+    public var strokes: [StrokeType]?
+    public init(name: String, steps: [String], purpose: String? = nil, metric: MetricKind? = nil, strokes: [StrokeType]? = nil) {
+        self.name = name; self.steps = steps; self.purpose = purpose; self.metric = metric; self.strokes = strokes
+    }
 }

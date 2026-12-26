@@ -15,6 +15,12 @@ public final class PracticeController {
     public private(set) var currentPhase: SwingPhase?
     /// rad/s magnitude of the newest sample per source.
     public private(set) var liveRotation: [SensorSource: Double] = [:]
+    /// Reception figures for the current or latest session.
+    public var diagnostics: [SensorSource: StreamDiagnostics] { monitor.streams }
+    /// Progress on `settings.goal`, including the running session.
+    public private(set) var goalProgress: GoalProgress?
+    /// Spoken club name that the next swing will get.
+    public private(set) var nextLabel: String?
     /// User-presentable; the UI clears it.
     public var errorMessage: String?
     /// Increments whenever stored sessions change, so lists can reload.
@@ -50,14 +56,20 @@ public final class PracticeController {
     private let checkpointInterval: TimeInterval = 15
     private var lastCheckpoint: (duration: TimeInterval, sources: [SensorSource]) = (0, [])
     private var isDrainingPause = false
+    private let labels: (any ShotLabelListening)?
+    private var monitor = StreamMonitor()
+    /// Finished sessions of the same kind (real or simulated), for goal progress during a session.
+    private var pastSessions: [SessionRecord] = []
+    private static let maximumEvents = 1_000
 
     public init(store: any SessionStoring, analyzer: any SwingAnalyzing, coach: any Coaching,
-                feedback: (any FeedbackDelivering)?, sources: [any MotionSource],
+                feedback: (any FeedbackDelivering)?, labels: (any ShotLabelListening)? = nil, sources: [any MotionSource],
                 simulatedSources: [any MotionSource], settings: UserSettings = .init()) {
         self.store = store
         self.analyzer = analyzer
         self.coach = coach
         self.feedback = feedback
+        self.labels = labels
         realSources = sources
         self.simulatedSources = simulatedSources
         self.settings = settings
@@ -81,6 +93,7 @@ public final class PracticeController {
             }
             storeRevision += 1
         } catch { report(error) }
+        await refreshGoal()
         observeSources()
     }
 
@@ -130,6 +143,8 @@ public final class PracticeController {
         accumulated = 0
         segmentStart = nil
         currentPhase = nil
+        monitor = StreamMonitor()
+        nextLabel = nil
         let isSimulated = settings.useSimulatedSensors
         let pipeline = SwingPipeline(
             sessionID: config.sessionID, analyzer: analyzer,
@@ -171,6 +186,8 @@ public final class PracticeController {
         segmentStart = Date()
         state = .recording
         feedback?.sessionStarted(settings: settings)
+        await refreshGoal()
+        await startLabels()
         sessionTasks.append(Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
@@ -201,6 +218,7 @@ public final class PracticeController {
     public func resume() async {
         guard state == .paused else { return }
         for source in activeSources { await source.resume() }
+        monitor.resume()
         lastActivity = Date()
         segmentStart = Date()
         state = .recording
@@ -220,6 +238,7 @@ public final class PracticeController {
         accumulated = elapsed()
         segmentStart = nil
         state = .stopping
+        labels?.stop()
         for source in activeSources { await source.stop() }
         // Sources flush a final batch on stop; let the consumers drain it.
         try? await Task.sleep(for: .milliseconds(300))
@@ -227,6 +246,7 @@ public final class PracticeController {
         sessionTasks = []
         activeSources = []
         await record(pipeline.flush())
+        await collectEvents(from: pipeline)
         let hasLateData = await pipeline.hasLateData
         if hasLateData || needsReanalysis, let id = session?.id { await reanalyze(sessionID: id) }
         self.pipeline = nil
@@ -239,6 +259,7 @@ public final class PracticeController {
             session = finished
             await persist(finished)
         }
+        await refreshGoal()
         feedback?.sessionStopped()
         state = .idle
         return session
@@ -251,10 +272,21 @@ public final class PracticeController {
         if settings.keepRawRecordings {
             do { try await store.appendRaw(batch) } catch { report(error) }
         }
-        await pipeline.setClockOffset(await source.clockOffset(), for: batch.source)
+        let offset = await source.clockOffset()
+        monitor.receive(batch, offset: offset, now: ProcessInfo.processInfo.systemUptime)
+        await pipeline.setClockOffset(offset, for: batch.source)
         let swings = await pipeline.ingest(batch)
         currentPhase = await pipeline.currentPhase
+        await collectEvents(from: pipeline)
         await record(swings)
+    }
+
+    private func collectEvents(from pipeline: SwingPipeline) async {
+        let new = await pipeline.takeEvents()
+        guard !new.isEmpty, session != nil else { return }
+        let known = session?.events ?? []
+        let kept = Array((known + new).suffix(Self.maximumEvents))
+        session?.events = kept
     }
 
     private func record(_ swings: [SwingRecord]) async {
@@ -262,7 +294,9 @@ public final class PracticeController {
         lastActivity = Date()
         for var swing in swings {
             swing.index = self.swings.count + 1 // deletions may have renumbered
+            swing.label = nextLabel
             session?.swings.append(swing)
+            updateGoal()
             feedback?.swingCompleted(swing, settings: settings)
             let summary = summary(for: swing)
             for case let remote as any RemoteSessionProviding in activeSources { await remote.send(summary) }
@@ -275,7 +309,8 @@ public final class PracticeController {
         let targets = settings.targets(for: swing.club)
         let tempo = swing.value(.tempoRatio)
         return SwingSummary(count: swings.count, tempoRatio: tempo,
-                            isOnTarget: tempo.map { abs($0 - targets.tempoRatio) <= targets.tempoTolerance })
+                            isOnTarget: tempo.map { abs($0 - targets.tempoRatio) <= targets.tempoTolerance },
+                            path: swing.path, goal: goalProgress)
     }
 
     private func housekeeping() async {
@@ -344,7 +379,7 @@ public final class PracticeController {
             var context = AnalysisContext(club: record.club, settings: settings,
                                           calibrations: record.isSimulated ? [:] : calibrations)
             for source in currentSources { context.clockOffsets[source.source] = await source.clockOffset() }
-            var swings = await SwingPipeline.reanalyze(capture, sessionID: sessionID, analyzer: analyzer, context: context,
+            var (swings, events) = await SwingPipeline.reanalyze(capture, sessionID: sessionID, analyzer: analyzer, context: context,
                                                        startDate: record.startDate, isSimulated: record.isSimulated)
             swings.removeAll { swing in record.removedImpacts.contains { abs($0 - swing.timeline.impact) < 0.5 } }
             for i in swings.indices {
@@ -355,10 +390,13 @@ public final class PracticeController {
                 swings[i].id = old.id
                 swings[i].club = old.club
                 swings[i].isPracticeSwing = old.isPracticeSwing
+                swings[i].label = old.label
             }
             // Never lose swings the golfer already saw.
             guard swings.count >= record.swings.count else { return }
             record.swings = swings
+            events += (record.events ?? []).filter { $0.kind == .flaggedFalse || $0.kind == .flaggedMissed }
+            record.events = Array(events.sorted { $0.time < $1.time }.suffix(Self.maximumEvents))
             record.sources = SensorSource.allCases.filter { capture.streams[$0] != nil }
             if record.activeDuration == 0 {
                 let times = capture.streams.values.flatMap { [$0.first?.timestamp, $0.last?.timestamp].compactMap { $0 } }
@@ -383,6 +421,8 @@ public final class PracticeController {
         await edit(swing.sessionID) { record in
             record.swings.removeAll { $0.id == swing.id }
             record.removedImpacts.append(swing.timeline.impact)
+            record.events = (record.events ?? []) + [DetectionEvent(
+                time: swing.timeline.impact, source: nil, kind: .flaggedFalse, value: swing.confidence)]
             for i in record.swings.indices { record.swings[i].index = i + 1 }
         }
     }
@@ -404,6 +444,7 @@ public final class PracticeController {
             session = nil
             calibrations = [:]
             settings = UserSettings()
+            goalProgress = nil
             observeSources()
             storeRevision += 1
         } catch { report(error) }
@@ -417,7 +458,94 @@ public final class PracticeController {
             if !isActive { record.insights = await insights(for: record) }
             if session?.id == sessionID { session = record }
             await persist(record)
+            await refreshGoal()
         } catch { report(error) }
+    }
+
+    /// Notes that a swing just made was not counted. The time helps find it in the recording.
+    public func flagMissedSwing() async {
+        guard state == .recording || state == .paused, let id = session?.id else { return }
+        let time = monitor.streams.values.compactMap(\.lastSampleTime).max() ?? ProcessInfo.processInfo.systemUptime
+        await edit(id) { $0.events = ($0.events ?? []) + [DetectionEvent(time: time, source: nil, kind: .flaggedMissed)] }
+    }
+
+    public func setLabel(_ label: String?, swing: SwingRecord) async {
+        let text = label?.trimmingCharacters(in: .whitespacesAndNewlines)
+        await edit(swing.sessionID) { record in
+            for i in record.swings.indices where record.swings[i].id == swing.id { record.swings[i].label = text?.isEmpty == false ? text : nil }
+        }
+    }
+
+    // MARK: Goals and history
+
+    public var drills: [Drill] { coach.drills }
+
+    /// Normal ranges for one kind of stroke. Pass sessions of one kind, real or simulated.
+    public func usual(for stroke: StrokeType, in sessions: [SessionRecord]) -> [UsualRange] {
+        coach.usual(for: stroke, sessions: sessions)
+    }
+
+    /// Choosing a goal restarts its count; nil clears it.
+    public func setGoal(_ kind: PracticeGoal.Kind?) async {
+        settings.goal = kind.map { PracticeGoal(kind: $0, startDate: Date()) }
+        await refreshGoal()
+    }
+
+    private func refreshGoal() async {
+        let isSimulated = session.map { isActive ? $0.isSimulated : settings.useSimulatedSensors } ?? settings.useSimulatedSensors
+        pastSessions = settings.goal == nil ? [] : ((try? await store.sessions()) ?? []).filter { $0.isSimulated == isSimulated }
+        updateGoal()
+    }
+
+    private func updateGoal() {
+        guard let goal = settings.goal else { goalProgress = nil; return }
+        let current = isActive ? session : nil
+        goalProgress = coach.progress(for: goal, sessions: pastSessions.filter { $0.id != current?.id } + (current.map { [$0] } ?? []),
+                                      settings: settings)
+    }
+
+    // MARK: Spoken labels
+
+    private func startLabels() async {
+        guard settings.audio.spokenLabelsEnabled, !settings.useSimulatedSensors, let labels else { return }
+        do {
+            try await labels.start { [weak self] label, club in
+                guard let self, self.isActive else { return }
+                self.nextLabel = label
+                if club != self.session?.club { Task { await self.changeClub(club) } }
+            }
+        } catch { report(error) }
+    }
+
+    // MARK: Diagnostics and tuning
+
+    /// Source-specific details, such as the state of the watch link.
+    public func deviceDetails() async -> [SensorSource: [DiagnosticItem]] {
+        var result: [SensorSource: [DiagnosticItem]] = [:]
+        for source in currentSources { result[source.source] = await source.diagnostics() }
+        return result
+    }
+
+    /// Runs detection again on a stored recording with the given settings, without changing the session.
+    public func previewDetection(sessionID: UUID, settings: UserSettings) async throws -> (swings: [SwingRecord], events: [DetectionEvent]) {
+        guard let record = try await store.session(id: sessionID) else { throw SwingError.invalidState("The session was not found.") }
+        let capture = try await store.rawCapture(sessionID: sessionID)
+        guard !capture.streams.isEmpty else { throw SwingError.invalidState("This session has no raw recording.") }
+        let context = AnalysisContext(club: record.club, settings: settings, calibrations: record.isSimulated ? [:] : calibrations)
+        return await SwingPipeline.reanalyze(capture, sessionID: sessionID, analyzer: analyzer, context: context,
+                                             startDate: record.startDate, isSimulated: record.isSimulated)
+    }
+
+    // MARK: Backup
+
+    /// Adds the sessions of a backup file and returns how many were new.
+    @discardableResult
+    public func restore(from url: URL) async throws -> Int {
+        guard !isActive else { throw SwingError.invalidState("End your session before restoring a backup.") }
+        let added = try await store.restore(from: url)
+        if added > 0 { storeRevision += 1 }
+        await refreshGoal()
+        return added
     }
 
     // MARK: Calibration

@@ -36,6 +36,7 @@ public actor SwingPipeline {
     private var isSimulated = false
     /// True when samples arrived too late for live analysis; the session should be reanalyzed from raw data.
     public private(set) var hasLateData = false
+    private var events: [DetectionEvent] = []
 
     public init(sessionID: UUID, analyzer: any SwingAnalyzing, context: AnalysisContext, anchorDate: Date,
                 anchorTime: TimeInterval? = nil, configuration: Configuration = .init()) {
@@ -59,6 +60,12 @@ public actor SwingPipeline {
 
     /// Phase in progress on the active detection source.
     public var currentPhase: SwingPhase? { activeDetectionSource.flatMap { detectors[$0]?.currentPhase } }
+
+    /// Detector decisions since the last call, in the order they were made.
+    public func takeEvents() -> [DetectionEvent] {
+        defer { events = [] }
+        return events
+    }
 
     /// Drops in-progress detection, for example across a pause.
     public func interrupt() -> [SwingRecord] {
@@ -91,6 +98,9 @@ public actor SwingPipeline {
             for sample in accepted {
                 if let swing = detector.process(sample) { accept(swing) }
             }
+            let decisions = detector.takeEvents()
+            // Only the source in charge explains why a swing was or was not counted.
+            if source == activeDetectionSource { events += decisions }
             detectors[source] = detector
         }
         return analyzeReady(force: false)
@@ -126,6 +136,7 @@ public actor SwingPipeline {
         }
         // A backlog is analyzed now with what is buffered, then again with everything when the session ends.
         if now - swing.timeline.finish > configuration.failoverDelay { hasLateData = true }
+        events.append(DetectionEvent(time: impact, source: swing.source, kind: .detected, value: swing.confidence))
         accepted.append((impact, rank))
         accepted.removeAll { now - $0.impact > 600 }
         pending.append((swing, context.club))
@@ -154,15 +165,16 @@ public actor SwingPipeline {
                 sessionID: sessionID, index: swingCount,
                 date: anchorDate.addingTimeInterval(swing.timeline.impact - (anchorTime ?? swing.timeline.impact)),
                 club: club, timeline: swing.timeline, metrics: analysis.metrics, quality: analysis.quality,
-                confidence: analysis.confidence, isSimulated: isSimulated))
+                confidence: analysis.confidence, isSimulated: isSimulated, path: analysis.path))
         }
         return output
     }
 
     /// Replays a stored capture through a fresh pipeline in time order.
     public static func reanalyze(_ capture: MotionCapture, sessionID: UUID, analyzer: any SwingAnalyzing,
-                                 context: AnalysisContext, startDate: Date, isSimulated: Bool) async -> [SwingRecord] {
-        guard let start = capture.streams.values.compactMap({ $0.first?.timestamp }).min() else { return [] }
+                                 context: AnalysisContext, startDate: Date,
+                                 isSimulated: Bool) async -> (swings: [SwingRecord], events: [DetectionEvent]) {
+        guard let start = capture.streams.values.compactMap({ $0.first?.timestamp }).min() else { return ([], []) }
         let pipeline = SwingPipeline(sessionID: sessionID, analyzer: analyzer, context: context,
                                      anchorDate: startDate, anchorTime: start)
         let chunk = 0.5
@@ -176,6 +188,7 @@ public actor SwingPipeline {
         pieces.sort { ($0.slot, $0.batch.source.rawValue) < ($1.slot, $1.batch.source.rawValue) }
         var swings: [SwingRecord] = []
         for piece in pieces { swings += await pipeline.ingest(piece.batch) }
-        return await swings + pipeline.flush()
+        swings += await pipeline.flush()
+        return (swings, await pipeline.takeEvents())
     }
 }

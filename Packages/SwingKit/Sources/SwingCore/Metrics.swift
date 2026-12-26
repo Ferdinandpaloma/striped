@@ -37,10 +37,16 @@ public enum MetricKind: String, Codable, Sendable, CaseIterable, Identifiable, H
     // Wrist / instrumented arm
     case peakWristAngularVelocity, wristRotationBackswing, wristRotationDownswing
     case peakWristSpeed, peakWristAcceleration, swingPlaneAngle, planeDeviation, followThroughRotation
+    /// Forearm roll at estimated impact compared with address. Positive = rolled closed (toward the target side).
+    case wristRotationAtImpact
+    /// Rotation through over rotation back.
+    case strokeBalance
     // Head (orientation relative to address; never position)
     case headYawRange, headPitchRange, headRollRange, headPeakRotationAtImpact, headPeakAngularVelocity, headStability
     // Hip
     case hipTurnBackswing, hipTurnDownswing, hipPeakAngularVelocity, hipTiltRange, hipSwayIndicator
+    /// Positive = open toward the target compared with address.
+    case hipTurnAtImpact
     // Cross-device: positive means hips peaked before wrist
     case hipToWristLag
 
@@ -50,10 +56,11 @@ public enum MetricKind: String, Codable, Sendable, CaseIterable, Identifiable, H
         switch self {
         case .backswingDuration, .downswingDuration, .swingDuration, .tempoRatio: .tempo
         case .peakWristAngularVelocity, .wristRotationBackswing, .wristRotationDownswing, .peakWristSpeed,
-             .peakWristAcceleration, .swingPlaneAngle, .planeDeviation, .followThroughRotation: .wrist
+             .peakWristAcceleration, .swingPlaneAngle, .planeDeviation, .followThroughRotation,
+             .wristRotationAtImpact, .strokeBalance: .wrist
         case .headYawRange, .headPitchRange, .headRollRange, .headPeakRotationAtImpact,
              .headPeakAngularVelocity, .headStability: .head
-        case .hipTurnBackswing, .hipTurnDownswing, .hipPeakAngularVelocity, .hipTiltRange, .hipSwayIndicator: .hip
+        case .hipTurnBackswing, .hipTurnDownswing, .hipPeakAngularVelocity, .hipTiltRange, .hipSwayIndicator, .hipTurnAtImpact: .hip
         case .hipToWristLag: .sequence
         }
     }
@@ -61,7 +68,7 @@ public enum MetricKind: String, Codable, Sendable, CaseIterable, Identifiable, H
     public var unit: MetricUnit {
         switch self {
         case .backswingDuration, .downswingDuration, .swingDuration: .seconds
-        case .tempoRatio: .ratio
+        case .tempoRatio, .strokeBalance: .ratio
         case .peakWristAngularVelocity, .headPeakAngularVelocity, .hipPeakAngularVelocity: .degreesPerSecond
         case .peakWristSpeed: .metersPerSecond
         case .peakWristAcceleration, .hipSwayIndicator: .g
@@ -85,6 +92,8 @@ public enum MetricKind: String, Codable, Sendable, CaseIterable, Identifiable, H
         case .swingPlaneAngle: "Hand plane angle"
         case .planeDeviation: "Plane deviation"
         case .followThroughRotation: "Follow-through rotation"
+        case .wristRotationAtImpact: "Forearm roll at impact"
+        case .strokeBalance: "Through to back"
         case .headYawRange: "Head turn range"
         case .headPitchRange: "Head nod range"
         case .headRollRange: "Head tilt range"
@@ -96,6 +105,7 @@ public enum MetricKind: String, Codable, Sendable, CaseIterable, Identifiable, H
         case .hipPeakAngularVelocity: "Peak hip rotation rate"
         case .hipTiltRange: "Hip tilt range"
         case .hipSwayIndicator: "Hip sway indicator"
+        case .hipTurnAtImpact: "Hip turn at impact"
         case .hipToWristLag: "Hips lead wrist by"
         }
     }
