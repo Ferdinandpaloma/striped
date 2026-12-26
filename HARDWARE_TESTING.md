@@ -142,7 +142,7 @@ Use a range or a net, with nobody near you. Film from the side at 240 fps for pa
 One hour with watch, iPhone and headphones, starting above 80 %.
 - [ ] **15.1** Used: watch ____ %, iPhone ____ %, headphones ____ %.
 - [ ] **15.2** After ending the session, the workout symbol disappears from the watch.
-- [ ] **15.3** A forgotten session ends itself after about 15 minutes without a counted swing. A forgotten pause ends after an hour. When detection finds nothing at all, a session therefore stops after 15 minutes: start a new one.
+- [ ] **15.3** A forgotten session ends itself after about 15 minutes without a counted swing. A forgotten pause ends after an hour. When detection finds nothing at all, marking a missed swing restarts that time on both devices.
 
 ## 16. Export
 - [ ] **16.1** Export one session in every format and open the files on the Mac.
