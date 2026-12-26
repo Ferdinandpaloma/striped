@@ -175,7 +175,8 @@ public enum RemoteSessionEvent: Sendable {
     case resume(UUID)
     case stop(UUID)
     /// Recorded while disconnected and delivered later. Timestamps are already on the iPhone clock.
-    case imported(WatchSessionConfig, [MotionBatch])
+    /// Call the closure once with whether the data is safely stored; until then the sender keeps its copy.
+    case imported(WatchSessionConfig, [MotionBatch], stored: @Sendable (Bool) -> Void)
 }
 
 /// Implemented by the watch source: sessions can be started, stopped or backfilled from the wrist.

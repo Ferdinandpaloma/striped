@@ -62,6 +62,8 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
     private var lastSave: TimeInterval = 0
     private var drainAt: TimeInterval?
     private var drainWanted: TimeInterval?
+    /// Files handed to the app that it has not confirmed as stored.
+    private var importing: Set<URL> = []
     /// From any status since launch. The inner nil means the watch app is too old to say.
     private var watchVersion: String??
     private var lastOffset: ClockOffset?
@@ -405,7 +407,7 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
 
     private func emit(_ output: WatchStreamProcessor.Output, config: WatchSessionConfig) {
         for batch in output.live { batchBroadcaster.send(batch) }
-        if !output.late.isEmpty { events.send(.imported(config, output.late)) }
+        if !output.late.isEmpty { events.send(.imported(config, output.late, stored: { _ in })) }
     }
 
     /// Saves batches the controller never picked up, to be imported as a session of their own.
@@ -420,22 +422,37 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
 
     private func drainInbox() {
         guard events.hasSubscribers else { return }
-        let deliveries = store.deliveries()
-        guard !deliveries.isEmpty else { return }
-        for delivery in deliveries {
-            let id = delivery.config.sessionID
-            let mapped: [MotionBatch]
-            if processor?.link.config.sessionID == id {
-                mapped = processor!.importing(delivery.batches)
-            } else {
-                var record = records[id] ?? WatchLinkRecord(config: delivery.config, clock: clock, phoneWallOffset: wallClockOffset())
-                mapped = record.discardsLateData ? [] : record.importing(delivery.batches)
-                records[id] = record
-            }
-            if !mapped.isEmpty { events.send(.imported(delivery.config, mapped)) }
-            store.remove(delivery.files)
+        for delivery in store.deliveries(excluding: importing) {
+            // Worked out on a copy: the data counts as received only once it is stored.
+            var record = linkRecord(delivery.config)
+            let mapped = record.discardsLateData ? [] : record.importing(delivery.batches)
+            guard !mapped.isEmpty else { finishImport(delivery, isStored: true); continue }
+            importing.formUnion(delivery.files.map(\.standardizedFileURL))
+            events.send(.imported(delivery.config, mapped, stored: { [weak self] isStored in
+                guard let self else { return }
+                queue.async { self.finishImport(delivery, isStored: isStored) }
+            }))
+        }
+    }
+
+    private func linkRecord(_ config: WatchSessionConfig) -> WatchLinkRecord {
+        if let link = processor?.link, link.config.sessionID == config.sessionID { return link }
+        return records[config.sessionID] ?? WatchLinkRecord(config: config, clock: clock, phoneWallOffset: wallClockOffset())
+    }
+
+    /// Files that could not be stored stay for the next drain or launch.
+    private func finishImport(_ delivery: WatchLinkStore.Delivery, isStored: Bool) {
+        importing.subtract(delivery.files.map(\.standardizedFileURL))
+        guard isStored else { return }
+        if processor?.link.config.sessionID == delivery.config.sessionID {
+            _ = processor!.importing(delivery.batches)
+        } else {
+            var record = linkRecord(delivery.config)
+            if !record.discardsLateData { _ = record.importing(delivery.batches) }
+            records[delivery.config.sessionID] = record
         }
         store.save(records)
+        store.remove(delivery.files)
     }
 
     // MARK: Sending (on `queue`)

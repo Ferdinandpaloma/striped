@@ -458,23 +458,26 @@ public final class PracticeController {
         case .resume(let id) where id == session?.id: await resume()
         case .stop(let id) where id == session?.id: await stop()
         // On its own, because analysis takes a while and the next event may be a pause.
-        case .imported(let config, let batches): Task { await importBatches(batches, config: config) }
+        case .imported(let config, let batches, let stored): Task { stored(await importBatches(batches, config: config)) }
         default: break
         }
     }
 
-    /// Backfills a session with data that reached the iPhone after the fact.
-    public func importBatches(_ batches: [MotionBatch], config: WatchSessionConfig) async {
+    /// Backfills a session with data that reached the iPhone after the fact. False when it could not be stored.
+    @discardableResult
+    public func importBatches(_ batches: [MotionBatch], config: WatchSessionConfig) async -> Bool {
         let id = config.sessionID
-        guard !config.isCalibration else { return }
+        guard !config.isCalibration else { return true }
         if isActive, session?.id == id {
-            do { for batch in batches { try await store.appendRaw(batch) } } catch { reportOnce(error) }
+            var isStored = true
+            do { for batch in batches { try await store.appendRaw(batch) } } catch { reportOnce(error); isStored = false }
             needsReanalysis.insert(id)
             // Analyzed when the session stops.
-            guard !isActive || session?.id != id else { return }
-            return await reanalyze(sessionID: id)
+            if !isActive || session?.id != id { await reanalyze(sessionID: id) }
+            return isStored
         }
-        await library.run {
+        return await library.run {
+            var isStored = true
             do {
                 let times = batches.flatMap { [$0.samples.first?.timestamp, $0.samples.last?.timestamp].compactMap { $0 } }
                 let end = config.startDate.addingTimeInterval((times.max() ?? 0) - (times.min() ?? 0))
@@ -486,8 +489,9 @@ public final class PracticeController {
                 // Before the recording, so that running out of space halfway leaves a session that can be found.
                 try await store.save(record)
                 for batch in batches { try await store.appendRaw(batch) }
-            } catch { report(error) }
+            } catch { report(error); isStored = false }
             await analyzeAgain(id)
+            return isStored
         }
     }
 

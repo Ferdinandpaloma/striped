@@ -37,10 +37,10 @@ struct WatchLinkStore: Sendable {
     }
 
     /// Waiting recordings grouped by session, batches in time order. Unreadable entries are removed.
-    func deliveries() -> [Delivery] {
+    func deliveries(excluding busy: Set<URL> = []) -> [Delivery] {
         let files = (try? FileManager.default.contentsOfDirectory(at: inbox, includingPropertiesForKeys: nil)) ?? []
         var grouped: [UUID: Delivery] = [:]
-        for file in files where file.pathExtension == "json" {
+        for file in files where file.pathExtension == "json" && !busy.contains(file.standardizedFileURL) {
             let recording = file.deletingPathExtension().appendingPathExtension("swb")
             guard let config = try? JSONDecoder().decode(WatchSessionConfig.self, from: Data(contentsOf: file)),
                   let data = try? Data(contentsOf: recording) else { remove([file, recording]); continue }

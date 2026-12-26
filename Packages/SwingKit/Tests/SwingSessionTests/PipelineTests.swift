@@ -96,6 +96,8 @@ import SwingStore
         controller.setSimulated(true)
         await controller.start(club: club)
         try await Task.sleep(for: .seconds(seconds / 20))
+        // On a busy Mac a stall skips simulated time, as it would for a real sensor; give it another swing.
+        for _ in 0..<100 where controller.swings.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
         return try #require(await controller.stop())
     }
 

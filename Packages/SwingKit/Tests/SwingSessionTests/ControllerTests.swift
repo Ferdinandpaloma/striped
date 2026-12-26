@@ -299,7 +299,9 @@ enum FakeDetectorTimeline {
                        FakeSource.batch(.watch, 10..<20, impacts: [15], session: config.sessionID, sequence: 1)]
         await rig.controller.bootstrap()
         await rig.settle()
-        rig.watch.remote.send(.imported(config, batches))
+        let confirmed = Broadcaster<Bool>(replaysLatest: true)
+        rig.watch.remote.send(.imported(config, batches, stored: { confirmed.send($0) }))
+        #expect(await eventually { confirmed.current == true })
         #expect(await eventually { rig.controller.storeRevision >= 2 })
         await rig.settle()
         let record = try #require(try await rig.store.session(id: config.sessionID))
