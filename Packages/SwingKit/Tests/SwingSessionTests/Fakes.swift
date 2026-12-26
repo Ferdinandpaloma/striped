@@ -177,7 +177,7 @@ final class FaultyStore: SessionStoring, @unchecked Sendable {
 
 /// Polls instead of sleeping for a fixed time.
 @MainActor func eventually(_ condition: () -> Bool) async -> Bool {
-    let deadline = ContinuousClock.now + .seconds(5)
+    let deadline = ContinuousClock.now + .seconds(15)
     while !condition() {
         if ContinuousClock.now > deadline { return false }
         try? await Task.sleep(for: .milliseconds(3))

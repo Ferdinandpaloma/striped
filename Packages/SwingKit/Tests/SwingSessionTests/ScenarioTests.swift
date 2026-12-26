@@ -108,7 +108,10 @@ import SwingStore
         }
         let rig = try Rig(analyzer: SwingAnalyzer()), controller = rig.controller
         let shape = SwingShape(club: .driver)
-        let recording = session([shape, shape.speed(1.1), shape.tempo(3.5)], rig: SensorRig(seed: 8), distractors: [.walking, .wipingClub, .checkingWatch])
+        // Off the main actor, which other tests are waiting for.
+        let recording = await Task.detached {
+            session([shape, shape.speed(1.1), shape.tempo(3.5)], rig: SensorRig(seed: 8), distractors: [.walking, .wipingClub, .checkingWatch])
+        }.value
         await controller.bootstrap()
         await controller.start(club: .driver)
         let id = try #require(controller.session?.id), second = recording.swings[1].timeline

@@ -26,7 +26,7 @@ import SwingStore
         defer { try? FileManager.default.removeItem(at: folder) }
         let clock = ContinuousClock()
         // Two minutes of practice, repeated.
-        let piece = SimulatedSession.range(club: .iron, swings: 12, rig: SensorRig(seed: 3)).generate()
+        let piece = await Task.detached { SimulatedSession.range(club: .iron, swings: 12, rig: SensorRig(seed: 3)).generate() }.value
         let length = piece.range.upperBound - piece.range.lowerBound + 0.01, rounds = Int((7_200 / length).rounded(.up))
         let rig = try Rig(store: SwingStore(directory: folder), analyzer: SwingAnalyzer()), controller = rig.controller
         await controller.start(club: .iron)
