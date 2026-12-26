@@ -1,18 +1,27 @@
 import SwiftUI
 import SwingCamera
+import SwingSession
 
 /// Entry point of camera mode: the phone stands on a tripod and estimates body pose from video.
 struct CameraAnalysisView: View {
     @State private var model = CameraModel()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
+    @Environment(PracticeController.self) private var controller
 
     var body: some View {
         content
             .navigationTitle("Camera mode")
             .navigationBarTitleDisplayMode(.inline)
-            .onAppear { model.appear() }
-            .onDisappear { model.disappear() }
+            .onAppear {
+                model.appear()
+                // Nobody touches the screen while the phone stands on a tripod.
+                UIApplication.shared.isIdleTimerDisabled = true
+            }
+            .onDisappear {
+                model.disappear()
+                UIApplication.shared.isIdleTimerDisabled = controller.isActive
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { model.appear() } else if phase == .background { model.disappear() }
             }
@@ -63,8 +72,8 @@ private struct LiveCameraView: View {
     var body: some View {
         ZStack {
             Color.black
-            CameraPreview(capture: model.capture)
-            if let pose = model.pose { SkeletonView(frame: pose) }
+            CameraPreview(model: model, position: model.position)
+            if let pose = model.overlayPose { SkeletonView(frame: pose) }
             if case .countdown(let remaining) = model.stage {
                 Text(remaining, format: .number)
                     .font(.system(size: 160, weight: .bold, design: .rounded))
@@ -75,10 +84,16 @@ private struct LiveCameraView: View {
         }
         .ignoresSafeArea(edges: .horizontal)
         .safeAreaInset(edge: .bottom) { controls }
+        .toolbar {
+            if model.canSwitchCamera {
+                Button("Switch camera", systemImage: "arrow.triangle.2.circlepath.camera") { model.switchCamera() }
+                    .disabled(model.stage != .live)
+            }
+        }
     }
 
     private var hint: (text: String, icon: String) {
-        if model.isInterrupted { return ("Camera is in use by another app", "pause.circle") }
+        if let reason = model.interruption { return (reason, "pause.circle") }
         if model.stage == .recording { return ("Recording poses. Swing now.", "record.circle") }
         return model.isBodyVisible ? ("Body in view", "checkmark.circle.fill")
             : ("Step back until your whole body is in view", "figure.stand")
@@ -92,7 +107,7 @@ private struct LiveCameraView: View {
                     Label("Record a swing", systemImage: "record.circle").frame(maxWidth: .infinity, minHeight: 32)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(model.isInterrupted)
+                .disabled(model.interruption != nil)
                 .accessibilityHint("Starts after \(CameraModel.countdownSeconds) seconds and records for \(Int(CameraModel.takeSeconds)) seconds")
             } else {
                 Button(role: .cancel) { model.stopTake() } label: {
@@ -100,7 +115,7 @@ private struct LiveCameraView: View {
                 }
                 .buttonStyle(.bordered)
             }
-            Text("2D estimate from one camera. Video is not saved.")
+            Text("Estimates in the camera's image plane. Video is not saved.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }

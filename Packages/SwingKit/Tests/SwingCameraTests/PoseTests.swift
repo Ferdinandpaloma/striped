@@ -87,6 +87,38 @@ private func body(halfShoulder: Double = 0.1, confidence: Double = 0.9, time: Do
     }
 }
 
+@Suite struct OverlayTests {
+    @Test func rotationMovesCornersClockwise() {
+        // Top left of a portrait image.
+        let f = frame(aspect: 0.5, [.nose: (0, 1), .neck: (0.25, 0.5)])
+        let right = f.rotated(clockwise: 90)
+        #expect(right.joints[.nose]?.x == 1 && right.joints[.nose]?.y == 1 && right.aspectRatio == 2)
+        #expect(f.rotated(clockwise: 180).joints[.nose]?.x == 1 && f.rotated(clockwise: 180).joints[.nose]?.y == 0)
+        #expect(f.rotated(clockwise: -90) == f.rotated(clockwise: 270))
+        #expect(right.rotated(clockwise: -90) == f && f.rotated(clockwise: 360) == f)
+    }
+
+    @Test func mirroringIsForDrawingOnly() {
+        let m = body().mirrored()
+        #expect(abs((m.joints[.leftShoulder]?.x ?? 0) - 0.4) < 1e-9 && m.joints[.leftShoulder]?.y == 0.7)
+    }
+}
+
+@Suite struct TakeSummaryTests {
+    @Test func startValueAndHighestHands() throws {
+        var frames = (0..<60).map { body(time: 50 + Double($0) / 30) }
+        frames[2].joints[.leftWrist]?.y = 0.2 // one bad frame at address
+        frames[45].joints[.leftWrist]?.y = 0.85
+        frames[50].joints[.leftWrist] = nil
+        let take = PoseTake(frames: frames)
+        #expect(abs(try #require(take.startValue(\.handHeight))) < 1e-9)
+        #expect(abs(try #require(take.highestHandsTime) - 1.5) < 1e-9)
+        #expect(abs(try #require(take.metrics[45].handHeight) - 1.5) < 1e-9)
+        #expect(take.metrics[50].handHeight == nil && take.startValue(\.rightElbowAngle) == nil)
+        #expect(PoseTake(frames: []).highestHandsTime == nil)
+    }
+}
+
 @Suite struct SmoothingTests {
     @Test func reducesJitterAtRest() {
         var filter = OneEuroFilter()

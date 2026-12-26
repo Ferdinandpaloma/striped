@@ -46,4 +46,27 @@ public struct PoseFrame: Codable, Sendable, Hashable {
         let height = min(size.height, size.width / aspectRatio), width = height * aspectRatio
         return ((size.width - width) / 2 + p.x * width, (size.height - height) / 2 + (1 - p.y) * height)
     }
+
+    /// The same pose in an image turned clockwise by `degrees`, a multiple of 90.
+    public func rotated(clockwise degrees: Double) -> PoseFrame {
+        let turns = ((Int((degrees / 90).rounded()) % 4) + 4) % 4
+        guard turns != 0 else { return self }
+        var result = self
+        result.joints = joints.mapValues { p in
+            switch turns {
+            case 1: PosePoint(x: p.y, y: 1 - p.x, confidence: p.confidence)
+            case 2: PosePoint(x: 1 - p.x, y: 1 - p.y, confidence: p.confidence)
+            default: PosePoint(x: 1 - p.y, y: p.x, confidence: p.confidence)
+            }
+        }
+        if turns != 2, aspectRatio > 0 { result.aspectRatio = 1 / aspectRatio }
+        return result
+    }
+
+    /// Only for drawing over a mirrored preview; joints keep their names.
+    public func mirrored() -> PoseFrame {
+        var result = self
+        result.joints = joints.mapValues { PosePoint(x: 1 - $0.x, y: $0.y, confidence: $0.confidence) }
+        return result
+    }
 }
