@@ -77,6 +77,11 @@ public struct ClockSynchronizer: Codable, Sendable, Hashable {
         return candidates.min { $0.uncertainty < $1.uncertainty }
     }
 
+    /// Time between a device timestamp and the closest exchange.
+    func distance(to deviceTime: TimeInterval) -> TimeInterval {
+        points.map { abs($0.deviceTime - deviceTime) }.min() ?? .infinity
+    }
+
     /// Both devices keep their wall clocks on network time, so this is good to roughly a tenth of a second.
     public static func wallClockFallback(deviceWallOffset: TimeInterval, phoneWallOffset: TimeInterval) -> ClockOffset {
         ClockOffset(offset: deviceWallOffset - phoneWallOffset, uncertainty: 0.1)
@@ -85,15 +90,19 @@ public struct ClockSynchronizer: Codable, Sendable, Hashable {
 
 /// Applies a changing clock offset without ever letting output time run backwards.
 ///
-/// Small corrections are blended in at 2% so they do not distort tempo; larger ones at 50%; large forward
-/// corrections immediately.
+/// Small corrections are blended in at 2% and larger ones at 5%, so they hardly distort tempo; large forward
+/// corrections apply immediately. After a large backward step (the iPhone slept) output stays ahead for a long
+/// time: durations within the stream stay right, and `error` says how far it is from the other sensors.
 public struct MonotonicClockMapper: Sendable {
-    static let smallCorrection = 0.05, smallRate = 0.02, largeRate = 0.5, forwardJump = 0.25
+    static let smallCorrection = 0.05, smallRate = 0.02, largeRate = 0.05, forwardJump = 0.25
     private var applied: TimeInterval?
     private var lastInput: TimeInterval?
     public private(set) var lastOutput: TimeInterval?
 
     public init() {}
+
+    /// Seconds between the offset in use and `offset`.
+    public func error(from offset: TimeInterval) -> TimeInterval { applied.map { abs($0 - offset) } ?? 0 }
 
     /// Call when the device clock may have restarted. Output stays monotonic.
     public mutating func deviceClockRestarted() { applied = nil; lastInput = nil }
@@ -153,7 +162,7 @@ public struct ArrivalClockAligner: Sendable {
         }
     }
 
-    private var minimumDelay: TimeInterval? { minima.map(\.delay).min() }
+    var minimumDelay: TimeInterval? { minima.map(\.delay).min() }
 
     /// nil before any observation.
     public var sharesPhoneClock: Bool? { minimumDelay.map(configuration.sharedClockDelay.contains) }

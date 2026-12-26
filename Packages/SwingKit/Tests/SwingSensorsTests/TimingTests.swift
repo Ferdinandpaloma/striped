@@ -82,6 +82,16 @@ func batch(_ sequence: Int, id: UUID = UUID(), start: TimeInterval? = nil, wall:
         #expect(restarted > last)
     }
 
+    @Test func mapperDoesNotSquashASwingAfterThePhoneSlept() {
+        var m = MonotonicClockMapper()
+        _ = m.map(0, offset: 100)
+        // The iPhone slept for a minute, so the offset fell by 60 s.
+        let start = m.map(0.01, offset: 40)
+        let end = m.map(1.01, offset: 40)
+        #expect(abs((end - start) - 1) < 0.06)
+        #expect(m.error(from: 40) > 59)
+    }
+
     @Test func mapperConvergesDownwardGradually() {
         var m = MonotonicClockMapper()
         _ = m.map(0, offset: 1)

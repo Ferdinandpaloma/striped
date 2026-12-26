@@ -49,6 +49,17 @@ public final class BluetoothIMUManager {
 }
 
 extension CBManagerState {
+    var label: String {
+        switch self {
+        case .poweredOn: "On"
+        case .poweredOff: "Off"
+        case .unauthorized: "Not allowed"
+        case .unsupported: "Not supported"
+        case .resetting: "Restarting"
+        default: "Not in use"
+        }
+    }
+
     var problem: String? {
         switch self {
         case .poweredOff: "Turn on Bluetooth in Settings or Control Center."

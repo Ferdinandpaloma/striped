@@ -36,6 +36,19 @@ enum WorkoutAccess {
 final class PhoneWorkoutKeeper: NSObject, HKWorkoutSessionDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private var session: HKWorkoutSession?
+    private var error: String?
+
+    var lastError: String? { lock.withLock { error } }
+
+    /// iOS keeps a workout running after the app that started it crashes. It would block the next one.
+    func endLeftover() {
+        guard #available(iOS 26.0, *), WorkoutAccess.isAuthorized else { return }
+        Task { [self] in
+            guard let old = try? await WorkoutAccess.store.recoverActiveWorkoutSession(),
+                  lock.withLock({ session == nil }) else { return }
+            old.end()
+        }
+    }
 
     static var isSupported: Bool {
         if #available(iOS 26.0, *) { HKHealthStore.isHealthDataAvailable() } else { false }
@@ -44,12 +57,13 @@ final class PhoneWorkoutKeeper: NSObject, HKWorkoutSessionDelegate, @unchecked S
     var isRunning: Bool { lock.withLock { session != nil } }
 
     func start() {
-        guard #available(iOS 26.0, *), WorkoutAccess.isAuthorized, !isRunning,
-              let new = try? HKWorkoutSession(healthStore: WorkoutAccess.store,
-                                              configuration: WorkoutAccess.golfConfiguration) else { return }
-        new.delegate = self
-        lock.withLock { session = new }
-        new.startActivity(with: Date())
+        guard #available(iOS 26.0, *), WorkoutAccess.isAuthorized, !isRunning else { return }
+        do {
+            let new = try HKWorkoutSession(healthStore: WorkoutAccess.store, configuration: WorkoutAccess.golfConfiguration)
+            new.delegate = self
+            lock.withLock { session = new; error = nil }
+            new.startActivity(with: Date())
+        } catch { fail(error) }
     }
 
     func pause() { lock.withLock { session }?.pause() }
@@ -71,7 +85,13 @@ final class PhoneWorkoutKeeper: NSObject, HKWorkoutSessionDelegate, @unchecked S
     }
 
     func workoutSession(_ workoutSession: HKWorkoutSession, didFailWithError error: any Error) {
+        fail(error)
         clear(workoutSession)
+    }
+
+    private func fail(_ error: any Error) {
+        let text = "Background workout: \(error.localizedDescription)"
+        lock.withLock { self.error = text }
     }
 }
 #endif

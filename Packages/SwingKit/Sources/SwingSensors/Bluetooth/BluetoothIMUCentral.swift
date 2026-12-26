@@ -18,12 +18,21 @@ final class BluetoothIMUCentral: NSObject, CBCentralManagerDelegate, CBPeriphera
         var battery: [SensorSource: Double] = [:]
     }
 
+    /// Counters for the diagnostics screen. Not in `Snapshot`, which is published on every change.
+    struct Counters: Sendable {
+        var packets = PacketHealth()
+        var disconnections = 0
+        var attempt = 0
+        var lastError: String?
+    }
+
     private struct Link {
         var peripheral: CBPeripheral
         var adapter: any BluetoothIMUAdapter
         var control: CBCharacteristic?
         var reconnection = ReconnectionMachine()
         var lastData: TimeInterval?
+        var packets = PacketHealth()
     }
 
     private static let stallLimit: TimeInterval = 3
@@ -43,6 +52,8 @@ final class BluetoothIMUCentral: NSObject, CBCentralManagerDelegate, CBPeriphera
     private var streaming: Set<SensorSource> = []
     private var handlers: [SensorSource: @Sendable ([IMUReading], TimeInterval) -> Void] = [:]
     private var snapshot: Snapshot
+    private var disconnections: [SensorSource: Int] = [:]
+    private var errors: [SensorSource: String] = [:]
 
     init(adapters: [any BluetoothIMUAdapter], store: RememberedIMUStore) {
         self.adapters = adapters
@@ -103,6 +114,20 @@ final class BluetoothIMUCentral: NSObject, CBCentralManagerDelegate, CBPeriphera
         }
     }
 
+    func counters(_ arm: SensorSource) -> Counters {
+        queue.sync {
+            var result = Counters(disconnections: disconnections[arm] ?? 0, lastError: errors[arm])
+            if let link = links[arm] {
+                result.packets = link.packets
+                switch link.reconnection.state {
+                case .waiting(let attempt, _), .attempting(let attempt, _): result.attempt = attempt
+                default: break
+                }
+            }
+            return result
+        }
+    }
+
     // MARK: On `queue`
 
     private func publish() { if snapshot != snapshots.current { snapshots.send(snapshot) } }
@@ -118,6 +143,8 @@ final class BluetoothIMUCentral: NSObject, CBCentralManagerDelegate, CBPeriphera
         snapshot.remembered[arm] = nil
         snapshot.links[arm] = nil
         snapshot.battery[arm] = nil
+        disconnections[arm] = nil
+        errors[arm] = nil
         updateTicker()
     }
 
@@ -173,8 +200,10 @@ final class BluetoothIMUCentral: NSObject, CBCentralManagerDelegate, CBPeriphera
         }
     }
 
-    private func lost(_ peripheral: CBPeripheral, failedAttempt: Bool) {
+    private func lost(_ peripheral: CBPeripheral, failedAttempt: Bool, error: (any Error)?) {
         guard let arm = arm(of: peripheral) else { return }
+        if !failedAttempt { disconnections[arm, default: 0] += 1 }
+        if let error { errors[arm] = error.localizedDescription }
         let now = uptime()
         links[arm]?.control = nil
         if failedAttempt { links[arm]?.reconnection.attemptFailed(now: now) }
@@ -195,6 +224,7 @@ final class BluetoothIMUCentral: NSObject, CBCentralManagerDelegate, CBPeriphera
             for arm in links.keys { links[arm]?.control = nil; links[arm]?.reconnection.stop(); snapshot.links[arm] = LinkState.none }
             links = [:]
             snapshot.isScanning = false
+            updateTicker()
         }
         publish()
     }
@@ -216,21 +246,34 @@ final class BluetoothIMUCentral: NSObject, CBCentralManagerDelegate, CBPeriphera
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: (any Error)?) {
-        lost(peripheral, failedAttempt: true)
+        lost(peripheral, failedAttempt: true, error: error)
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: (any Error)?) {
-        lost(peripheral, failedAttempt: false)
+        lost(peripheral, failedAttempt: false, error: error)
     }
 
     // MARK: CBPeripheralDelegate
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: (any Error)?) {
+        guard let arm = arm(of: peripheral), let adapter = links[arm]?.adapter else { return }
+        if let error { return retry(arm, peripheral, error) }
+        guard peripheral.services?.contains(where: { $0.uuid == CBUUID(string: adapter.serviceUUID) }) == true else {
+            snapshot.links[arm] = .failed("The sensor no longer offers motion data. Forget it and pair again.")
+            return publish()
+        }
         for service in peripheral.services ?? [] { peripheral.discoverCharacteristics(nil, for: service) }
+    }
+
+    /// A connection that broke during setup never reports itself as ready, so start over. `didDisconnect` schedules it.
+    private func retry(_ arm: SensorSource, _ peripheral: CBPeripheral, _ error: any Error) {
+        errors[arm] = error.localizedDescription
+        central?.cancelPeripheralConnection(peripheral)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: (any Error)?) {
         guard let arm = arm(of: peripheral), let adapter = links[arm]?.adapter else { return }
+        if let error, service.uuid == CBUUID(string: adapter.serviceUUID) { return retry(arm, peripheral, error) }
         for characteristic in service.characteristics ?? [] {
             if characteristic.uuid == batteryLevel {
                 peripheral.readValue(for: characteristic)
@@ -266,9 +309,18 @@ final class BluetoothIMUCentral: NSObject, CBCentralManagerDelegate, CBPeriphera
             let now = uptime()
             links[arm]?.lastData = now
             guard streaming.contains(arm) else { return }
-            do { handlers[arm]?(try adapter.parse(data), now) } catch {
-                snapshot.links[arm] = .failed(error.localizedDescription)
-                publish()
+            do {
+                let readings = try adapter.parse(data)
+                links[arm]?.packets.record(isReadable: true)
+                if snapshot.links[arm] != .ready { snapshot.links[arm] = .ready; publish() }
+                handlers[arm]?(readings, now)
+            } catch {
+                links[arm]?.packets.record(isReadable: false)
+                errors[arm] = error.localizedDescription
+                if links[arm]?.packets.hasFailed == true {
+                    snapshot.links[arm] = .failed(error.localizedDescription)
+                    publish()
+                }
             }
         }
     }

@@ -76,19 +76,41 @@ public struct SwingwrightGenericIMU: BluetoothIMUAdapter {
         guard count > 0, bytes.count == Self.headerLength + count * stride else {
             throw SwingError.corruptData("Incomplete sensor data.")
         }
+        guard count == 1 || bytes[8] != 0 || bytes[9] != 0 else {
+            throw SwingError.corruptData("Sensor data has no sample interval.")
+        }
         func u16(_ i: Int) -> UInt16 { UInt16(bytes[i]) | UInt16(bytes[i + 1]) << 8 }
         func value(_ i: Int, _ scale: Double) -> Double { Double(Int16(bitPattern: u16(i))) / scale }
         let start = Double(UInt32(u16(4)) | UInt32(u16(6)) << 16) * 1e-6
         let interval = Double(u16(8)) * 1e-6
-        return (0..<count).map { n in
+        return try (0..<count).map { n in
             let p = Self.headerLength + n * stride
+            let attitude = hasAttitude ? Quaternion(w: value(p + 12, 16384), x: value(p + 14, 16384),
+                                                    y: value(p + 16, 16384), z: value(p + 18, 16384)) : nil
+            if let q = attitude, abs(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z - 1) > 0.1 {
+                throw SwingError.corruptData("Sensor orientation is not valid.")
+            }
             return IMUReading(
                 timestamp: start + Double(n) * interval,
                 rotationRate: Vector3(value(p, 16), value(p + 2, 16), value(p + 4, 16)) * (.pi / 180),
                 specificForce: Vector3(value(p + 6, 2048), value(p + 8, 2048), value(p + 10, 2048)),
-                attitude: hasAttitude ? Quaternion(w: value(p + 12, 16384), x: value(p + 14, 16384),
-                                                   y: value(p + 16, 16384), z: value(p + 18, 16384)).normalized : nil)
+                attitude: attitude?.normalized)
         }
+    }
+}
+
+/// Tells an occasional damaged packet from a sensor that cannot be read.
+struct PacketHealth: Sendable, Equatable {
+    /// Consecutive unreadable packets before the sensor counts as failed.
+    static let limit = 10
+    private(set) var received = 0
+    private(set) var malformed = 0
+    private var run = 0
+    var hasFailed: Bool { run >= Self.limit }
+
+    mutating func record(isReadable: Bool) {
+        received += 1
+        if isReadable { run = 0 } else { run += 1; malformed += 1 }
     }
 }
 

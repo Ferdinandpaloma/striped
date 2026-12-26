@@ -56,12 +56,24 @@ struct WatchLinkStore: Sendable {
         }.sorted { $0.config.startDate < $1.config.startDate }
     }
 
+    /// Recordings not imported yet.
+    var waitingFiles: Int {
+        ((try? FileManager.default.contentsOfDirectory(at: inbox, includingPropertiesForKeys: nil)) ?? [])
+            .count { $0.pathExtension == "json" }
+    }
+
     func remove(_ files: [URL]) { for file in files { try? FileManager.default.removeItem(at: file) } }
 
     func loadRecords() -> [UUID: WatchLinkRecord] {
         guard let data = try? Data(contentsOf: recordsURL),
-              let list = try? JSONDecoder().decode([WatchLinkRecord].self, from: data) else { return [:] }
-        return Dictionary(list.map { ($0.config.sessionID, $0) }) { $1 }
+              let list = try? JSONDecoder().decode([Readable].self, from: data) else { return [:] }
+        return Dictionary(list.compactMap(\.record).map { ($0.config.sessionID, $0) }) { $1 }
+    }
+
+    /// One unreadable record must not cost the others.
+    private struct Readable: Decodable {
+        var record: WatchLinkRecord?
+        init(from decoder: any Decoder) { record = try? WatchLinkRecord(from: decoder) }
     }
 
     /// Keeps only recent sessions.

@@ -100,6 +100,72 @@ import Testing
     }
 }
 
+@Suite struct SensorClockTests {
+    private func run(_ second: (Int) -> (TimeInterval, TimeInterval)) -> [TimeInterval] {
+        var b = SampleBatcher(sessionID: UUID(), source: .headphones, aligner: .init(configuration: .init(nominalLatency: 0.06)))
+        var out: [MotionBatch] = []
+        for i in 0..<100 { if let x = b.append(sample(500 + Double(i) * 0.04), arrival: 900 + Double(i) * 0.04 + 0.06) { out.append(x) } }
+        for i in 0..<100 {
+            let (time, arrival) = second(i)
+            if let x = b.append(sample(time), arrival: arrival) { out.append(x) }
+        }
+        if let x = b.flush() { out.append(x) }
+        #expect(out.map(\.sequence) == Array(0..<out.count))
+        return out.flatMap(\.samples).map(\.timestamp)
+    }
+
+    /// Nobody reports the restart: the connection event was missed while the app was suspended.
+    @Test(arguments: [0.0, 90_000]) func followsAnUnannouncedClockRestart(newBase: TimeInterval) {
+        let times = run { (newBase + Double($0) * 0.04, 906 + Double($0) * 0.04 + 0.06) }
+        #expect(times.count == 200)
+        #expect(zip(times, times.dropFirst()).allSatisfy { $0 < $1 })
+        #expect(abs(times[100] - 906) < 0.001 && abs(times[199] - 909.96) < 0.001)
+    }
+
+    @Test func slowDeliveryIsNotARestart() {
+        // Samples held up by the radio for 3 s, then delivered together.
+        let times = run { (504 + Double($0) * 0.04, 908.1 + Double($0) * 0.001) }
+        #expect(abs(times[199] - 907.96) < 0.01)
+    }
+
+    @Test func dropsNonFiniteSamples() {
+        var b = SampleBatcher(sessionID: UUID(), source: .phone)
+        _ = b.append(sample(.nan), arrival: 0)
+        _ = b.append(sample(1, gravity: [0, .infinity, 0]), arrival: 0)
+        #expect(b.flush() == nil)
+    }
+}
+
+@Suite struct HeadingContinuityTests {
+    private func turning(_ t: Double, rate: Double, heading: Double) -> MotionSample {
+        let q = Quaternion(angle: heading, axis: [0, 0, 1]) * Quaternion(angle: 0.3, axis: [1, 0, 0])
+        return MotionSample(timestamp: t, attitude: q, rotationRate: q.inverse.act([0, 0, rate]), userAcceleration: .zero,
+                            gravity: q.inverse.act([0, 0, -1]))
+    }
+
+    @Test func removesAJumpTheGyroDidNotSee() {
+        var h = HeadingContinuity()
+        for i in 0..<100 {
+            let t = Double(i) * 0.04, heading = 2 * t
+            let out = h.process(turning(t, rate: 2, heading: heading + (i >= 50 ? 1.2 : 0)))
+            #expect(out.attitude.angle(to: turning(t, rate: 2, heading: heading).attitude) < 0.01)
+            #expect(simd_length(out.attitude.act(out.gravity) - Vector3(0, 0, -1)) < 1e-9)
+        }
+        #expect(h.jumpCount == 1)
+    }
+
+    @Test func keepsRealTurnsAndNewHeadingsAfterAGap() {
+        var h = HeadingContinuity()
+        for i in 0..<100 { // up to 8 rad/s, changing quickly
+            let rate = 8 * sin(Double(i) * 0.4)
+            let out = h.process(turning(Double(i) * 0.04, rate: rate, heading: 0.8 * (1 - cos(Double(i) * 0.4))))
+            #expect(out.attitude.angle(to: turning(0, rate: 0, heading: 0.8 * (1 - cos(Double(i) * 0.4))).attitude) < 1e-6)
+        }
+        let later = turning(10, rate: 0, heading: 2.5)
+        #expect(h.process(later).attitude.angle(to: later.attitude) < 1e-6 && h.jumpCount == 0)
+    }
+}
+
 @Suite struct GenericIMUTests {
     private func packet(quaternion: Bool) -> Data {
         var d = Data([1, quaternion ? 1 : 0, 2, 0])
@@ -128,7 +194,23 @@ import Testing
         for bad in [Data(), Data([1, 0, 0, 0, 0, 0, 0, 0, 0, 0]), Data([2]) + packet(quaternion: false).dropFirst(), packet(quaternion: true).dropLast()] {
             #expect(throws: (any Error).self) { try imu.parse(bad) }
         }
+        var stuck = packet(quaternion: false)
+        stuck[8] = 0; stuck[9] = 0
+        var notARotation = packet(quaternion: true)
+        notARotation[22] = 0; notARotation[23] = 0
+        #expect(throws: (any Error).self) { try imu.parse(stuck) }
+        #expect(throws: (any Error).self) { try imu.parse(notARotation) }
         #expect(imu.startCommand == Data([1, 100, 0]) && imu.stopCommand == Data([0]))
+    }
+
+    @Test func onlyARunOfDamagedPacketsIsAFailure() {
+        var health = PacketHealth()
+        for i in 0..<100 { health.record(isReadable: i % 5 != 0) }
+        #expect(!health.hasFailed && health.malformed == 20 && health.received == 100)
+        for _ in 0..<PacketHealth.limit { health.record(isReadable: false) }
+        #expect(health.hasFailed)
+        health.record(isReadable: true)
+        #expect(!health.hasFailed)
     }
 
     @Test func remembersSensors() throws {

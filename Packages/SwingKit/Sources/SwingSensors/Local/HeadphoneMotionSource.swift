@@ -13,13 +13,17 @@ public final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMot
 
     private let manager = CMHeadphoneMotionManager()
     private let motionQueue: OperationQueue
-    /// Confines `isConnected`, `wantsMotion` and `reconnection`.
+    /// Confines `isConnected`, `wantsMotion`, `reconnection`, `sensorSide` and `lastError`.
     private let queue = DispatchQueue(label: "swingwright.headphones")
     private let stream: LocalMotionStream
     private let ticker = Ticker()
     private var isConnected = false
     private var wantsMotion = false
     private var reconnection = ReconnectionMachine()
+    private var sensorSide: CMDeviceMotion.SensorLocation?
+    private var lastError: String?
+    /// Longest wait for an answer to the permission prompt. It may never appear without headphones.
+    private static let promptWait: TimeInterval = 30
 
     public override init() {
         motionQueue = OperationQueue()
@@ -48,10 +52,10 @@ public final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMot
         guard manager.isDeviceMotionAvailable else { return }
         if CMHeadphoneMotionManager.authorizationStatus() == .notDetermined {
             // Core Motion has no request call: starting updates is what asks.
-            manager.startDeviceMotionUpdates()
-            for _ in 0..<300 where CMHeadphoneMotionManager.authorizationStatus() == .notDetermined {
+            queue.sync { if !wantsMotion { manager.startDeviceMotionUpdates() } }
+            let deadline = uptime() + Self.promptWait
+            while CMHeadphoneMotionManager.authorizationStatus() == .notDetermined, uptime() < deadline, !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(200))
-                if Task.isCancelled { break }
             }
             queue.sync { if !wantsMotion { manager.stopDeviceMotionUpdates() } }
         }
@@ -113,6 +117,25 @@ public final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMot
         }
     }
 
+    public func diagnostics() async -> [DiagnosticItem] {
+        queue.sync {
+            var items: [DiagnosticItem] = [
+                .yesNo("Supported by this iPhone", manager.isDeviceMotionAvailable),
+                .init("Motion access", CMHeadphoneMotionManager.authorizationStatus().label),
+                .yesNo("Headphones connected", isConnected),
+                .init("Audio output", AVAudioSession.sharedInstance().currentRoute.outputs.first?.portName ?? "None"),
+            ]
+            switch sensorSide {
+            case .headphoneLeft: items.append(.init("Motion comes from", "Left side"))
+            case .headphoneRight: items.append(.init("Motion comes from", "Right side"))
+            default: break
+            }
+            if case .waiting(let attempt, _) = reconnection.state { items.append(.init("Reconnect attempts", "\(attempt)")) }
+            if case .attempting(let attempt, _) = reconnection.state { items.append(.init("Reconnect attempts", "\(attempt)")) }
+            return items + stream.diagnosticItems + [.init("Last error", lastError ?? "None")]
+        }
+    }
+
     // MARK: Delegate
 
     public func headphoneMotionManagerDidConnect(_ manager: CMHeadphoneMotionManager) {
@@ -139,13 +162,24 @@ public final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMot
     // MARK: Updates (on `queue`)
 
     private func startUpdates() {
-        manager.startDeviceMotionUpdates(to: motionQueue) { [weak self] motion, _ in
-            guard let self, let motion else { return }
+        manager.startDeviceMotionUpdates(to: motionQueue) { [weak self] motion, error in
+            guard let self else { return }
+            guard let motion else {
+                if let text = error?.localizedDescription {
+                    queue.async { [self] in lastError = text; refreshStatus() }
+                }
+                return
+            }
+            let side = motion.sensorLocation
             guard let (_, state) = stream.append(MotionSample(motion), arrival: uptime()) else { return }
             queue.async { [self] in
                 guard wantsMotion else { return }
                 isConnected = true
+                sensorSide = side
+                lastError = nil
                 reconnection.connected()
+                // Access may have been granted by the prompt that this recording raised.
+                if !manager.isConnectionStatusActive { manager.startConnectionStatusUpdates() }
                 refreshStatus(state)
             }
         }
@@ -194,7 +228,7 @@ public final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMot
             default:
                 if reconnection.isRecovering {
                     $0.state = .reconnecting
-                    $0.detail = "Headphone motion stopped. Put the headphones back in your ears; recording resumes by itself."
+                    $0.detail = "Headphone motion stopped. Put the headphones back in and check that they did not switch to another device; recording resumes by itself."
                 } else if !isConnected {
                     $0.state = .disconnected
                     $0.detail = route == nil
@@ -220,6 +254,18 @@ public final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMot
             return "Timing aligned to within about \(Int((offset.uncertainty * 1000).rounded())) ms."
         }
         return nil
+    }
+}
+
+extension CMAuthorizationStatus {
+    var label: String {
+        switch self {
+        case .notDetermined: "Not asked yet"
+        case .restricted: "Restricted"
+        case .denied: "Denied"
+        case .authorized: "Allowed"
+        @unknown default: "Unknown"
+        }
     }
 }
 #endif
