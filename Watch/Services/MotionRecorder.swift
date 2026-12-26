@@ -17,6 +17,7 @@ struct MotionDelivery: Sendable {
 @MainActor
 final class MotionRecorder {
     private nonisolated static let fallbackRate = 100.0
+    private static let longestDelivery: TimeInterval = 1.5
     private nonisolated static let logger = Logger(subsystem: "com.ferdinandpaloma.swingwright", category: "motion")
 
     private let motion = CMMotionManager()
@@ -48,6 +49,16 @@ final class MotionRecorder {
             startFallback(continuation)
         }
         return stream
+    }
+
+    /// Batched motion arrives about once per second; this waits for the delivery that covers the present moment,
+    /// so stopping right afterwards loses nothing.
+    func waitForPendingMotion() async {
+        guard batched != nil else { return }
+        let start = Date()
+        while Date().timeIntervalSince(start) < Self.longestDelivery, batched != nil, lastDelivery.withLock({ $0 }) <= start {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
     }
 
     func stop() {

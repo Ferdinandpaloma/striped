@@ -24,8 +24,9 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
         /// Lets stragglers of a finished session arrive together.
         static let drainDelay: TimeInterval = 3
         static let clockStep: TimeInterval = 0.1
-        /// Batches from the watch may still be in flight when a session stops.
-        static let finalBatchWait: TimeInterval = 1
+        /// Longest wait for the watch to deliver its last batches when a session pauses or stops. Watches with
+        /// batched motion only receive it about once per second.
+        static let finalBatchWait: TimeInterval = 3
     }
 
     private struct Adoption {
@@ -97,10 +98,19 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
     }
 
     public func pause() async {
-        queue.sync {
+        let mayHaveMore = queue.sync {
+            let wasRecording = isWatchRecording
             deliver(coordinator.setPhase(.paused, now: uptime()))
             publishContext()
             updateStatus()
+            return wasRecording
+        }
+        if mayHaveMore { await waitForWatch { self.watchHasDelivered(as: .paused) } }
+        queue.sync {
+            // Nothing more is coming, so stop waiting for gaps to fill.
+            guard processor != nil else { return }
+            let output = processor!.flush(now: uptime())
+            emit(output, config: processor!.link.config)
         }
     }
 
@@ -114,19 +124,22 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
 
     public func stop() async {
         let mayHaveMore = queue.sync {
-            let wasRecording = coordinator.isConfirmed && coordinator.watch?.phase == .recording
+            let wasRecording = isWatchRecording
             deliver(coordinator.stop(now: uptime()))
             publishContext()
-            return wasRecording && session?.isReachable == true
+            return wasRecording
         }
-        if mayHaveMore {
-            let deadline = uptime() + Limits.finalBatchWait
-            while uptime() < deadline, !queue.sync(execute: { watchIsFinished }) {
-                try? await Task.sleep(for: .milliseconds(50))
-                if Task.isCancelled { break }
-            }
-        }
+        if mayHaveMore { await waitForWatch { self.watchHasDelivered(as: .idle) } }
         queue.sync { finish() }
+    }
+
+    /// `condition` runs on `queue`.
+    private func waitForWatch(until condition: @escaping () -> Bool) async {
+        let deadline = uptime() + Limits.finalBatchWait
+        while uptime() < deadline, !queue.sync(execute: condition) {
+            try? await Task.sleep(for: .milliseconds(50))
+            if Task.isCancelled { break }
+        }
     }
 
     public func clockOffset() async -> ClockOffset {
@@ -139,6 +152,13 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
         let stream = events.stream()
         queue.async { [self] in drainInbox() }
         return stream
+    }
+
+    public func changeClub(_ club: Club) async {
+        queue.sync {
+            deliver(coordinator.changeClub(club, now: uptime()))
+            publishContext()
+        }
     }
 
     public func send(_ summary: SwingSummary) async { queue.sync { deliver([.swing(summary)]) } }
@@ -166,8 +186,12 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
         return coordinator.isConfirmed
     }
 
-    private var watchIsFinished: Bool {
-        coordinator.watch?.phase == .idle && (watchStatus.map { $0.phase == .idle && $0.pendingBatches == 0 } ?? true)
+    private var isWatchRecording: Bool {
+        coordinator.isConfirmed && coordinator.watch?.phase == .recording && session?.isReachable == true
+    }
+
+    private func watchHasDelivered(as phase: WatchStatus.Phase) -> Bool {
+        coordinator.watch?.phase == phase && watchStatus?.phase == phase && watchStatus?.pendingBatches == 0
     }
 
     private func finish() {

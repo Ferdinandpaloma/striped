@@ -8,7 +8,10 @@ public struct WatchSessionConfig: Codable, Sendable, Hashable {
     public var watchWrist: WristSide
     public var watchCrown: CrownSide
     public var detectionSensitivity: Double
+    /// Targets for `club`.
     public var targets: SwingTargets
+    /// Targets for every club, so the watch can switch clubs or start a session by itself.
+    public var clubTargets: [Club: SwingTargets]
     public var hapticsEnabled: Bool
     public var saveWorkout: Bool
     /// A few seconds of stillness: no swing counting, haptics, workout record or later backfill.
@@ -23,9 +26,18 @@ public struct WatchSessionConfig: Codable, Sendable, Hashable {
         watchCrown = settings.watchCrown
         detectionSensitivity = settings.detectionSensitivity
         targets = settings.targets(for: club)
+        clubTargets = Dictionary(uniqueKeysWithValues: Club.allCases.map { ($0, settings.targets(for: $0)) })
         hapticsEnabled = settings.audio.hapticsEnabled
         saveWorkout = settings.saveWorkouts && !isCalibration
         self.isCalibration = isCalibration
+    }
+
+    /// The same session continued with another club.
+    public func with(club: Club) -> WatchSessionConfig {
+        var copy = self
+        copy.club = club
+        copy.targets = clubTargets[club] ?? .defaults(for: club)
+        return copy
     }
 }
 
@@ -37,9 +49,12 @@ public struct WatchStatus: Codable, Sendable, Hashable {
     public var batteryLevel: Double?
     /// Batches recorded but not yet delivered.
     public var pendingBatches: Int
-    public init(phase: Phase, sessionID: UUID? = nil, sampleRate: Double = 0, batteryLevel: Double? = nil, pendingBatches: Int = 0) {
+    /// Club the live preview is tuned for; lets the iPhone notice a lost club change.
+    public var club: Club?
+    public init(phase: Phase, sessionID: UUID? = nil, sampleRate: Double = 0, batteryLevel: Double? = nil, pendingBatches: Int = 0,
+                club: Club? = nil) {
         self.phase = phase; self.sessionID = sessionID; self.sampleRate = sampleRate
-        self.batteryLevel = batteryLevel; self.pendingBatches = pendingBatches
+        self.batteryLevel = batteryLevel; self.pendingBatches = pendingBatches; self.club = club
     }
 }
 
@@ -63,6 +78,8 @@ public enum LinkMessage: Codable, Sendable, Hashable {
     case pause(UUID)
     case resume(UUID)
     case stop(UUID)
+    /// iPhone → watch: later swings in this session use another club.
+    case club(UUID, Club)
     /// Watch → iPhone.
     case status(WatchStatus)
     /// iPhone → watch, monotonic iPhone send time.

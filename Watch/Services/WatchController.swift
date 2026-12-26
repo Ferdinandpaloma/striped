@@ -40,6 +40,7 @@ final class WatchController {
     @ObservationIgnored private let outbox: Outbox
     @ObservationIgnored private let pendingUpdates: AsyncStream<Int>
     @ObservationIgnored private var simulated: (any MotionSource)?
+    @ObservationIgnored private var isDraining = false
     @ObservationIgnored private var consumer: Task<Void, Never>?
     @ObservationIgnored private var heartbeat: Task<Void, Never>?
     @ObservationIgnored private var remoteLaunchTimeout: Task<Void, Never>?
@@ -185,6 +186,7 @@ final class WatchController {
             case .pause(let id): dispatch(.pause(id, .remote))
             case .resume(let id): dispatch(.resume(id, .remote))
             case .stop(let id): dispatch(.stop(id, .remote))
+            case .club(let id, let club): dispatch(.changeClub(id, club))
             case .swing(let summary):
                 guard !isSimulatedSession, !isCalibrating, phase != .idle else { return }
                 let isNews = tally.received(summary, isCaughtUp: pendingCount <= 2, at: Date())
@@ -231,6 +233,10 @@ final class WatchController {
         case .pauseRecording: await pauseRecording()
         case .resumeRecording: resumeRecording()
         case .finish: await finish()
+        case .changeClub(let config):
+            club = config.club
+            await engine.changeClub(config)
+            await saveState()
         case .send(let message):
             // Do not announce a session whose sensors failed to start.
             if case .start(let config) = message, machine.config?.sessionID != config.sessionID { return }
@@ -299,18 +305,31 @@ final class WatchController {
     }
 
     private func pauseRecording() async {
+        isDraining = true
+        defer { isDraining = false }
         timer.pause(at: Date())
         if let simulated {
             await simulated.pause()
         } else {
+            await recorder.waitForPendingMotion()
             recorder.stop()
             await consumer?.value // the stream ends with stop(); let it drain
             workout.pause()
         }
         await engine.flush()
+        await waitForDelivery()
         sampleRate = nil
         play(.click)
         await saveState()
+    }
+
+    /// Gives the iPhone, which is waiting to pause, a moment to receive the last batches.
+    private func waitForDelivery() async {
+        guard !isSimulatedSession else { return }
+        let deadline = Date().addingTimeInterval(1)
+        while isPhoneReachable, Date() < deadline, await outbox.pendingCount > 0 {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
     }
 
     private func resumeRecording() {
@@ -334,6 +353,7 @@ final class WatchController {
             consumer?.cancel()
             self.simulated = nil
         } else {
+            await recorder.waitForPendingMotion()
             recorder.stop()
             await consumer?.value
         }
@@ -367,7 +387,8 @@ final class WatchController {
                 try? await Task.sleep(for: .seconds(10))
                 guard !Task.isCancelled, let self else { return }
                 await self.saveState()
-                self.sendStatus()
+                // The iPhone takes a paused status as "everything is delivered".
+                if !self.isDraining { self.sendStatus() }
                 let lastActivity = max(self.tally.lastSwing ?? .distantPast, self.timer.runningSince ?? .distantPast)
                 if self.phase == .recording, Date().timeIntervalSince(lastActivity) > SessionPolicy.autoStopInterval {
                     self.dispatch(.stop(nil, .local))
@@ -419,7 +440,7 @@ final class WatchController {
         link.send(.status(WatchStatus(
             phase: isSimulatedSession ? .idle : machine.linkPhase, sessionID: isSimulatedSession ? nil : machine.linkSessionID,
             sampleRate: sampleRate ?? 0, batteryLevel: battery >= 0 ? Double(battery) : nil,
-            pendingBatches: pendingCount)))
+            pendingBatches: pendingCount, club: isSimulatedSession ? nil : machine.config?.club)))
     }
 
     // MARK: Haptics

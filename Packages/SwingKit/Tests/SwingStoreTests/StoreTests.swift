@@ -142,6 +142,16 @@ private func makeBatch(_ session: UUID, _ source: SensorSource, _ sequence: Int,
         #expect(capture[.watch] == (0..<3).flatMap { makeBatch(id, $0).samples })
     }
 
+    @Test func rangeReadMatchesClippingTheWholeRecording() async throws {
+        let store = try SwingStore(inMemory: true), id = UUID()
+        for sequence in [0, 2, 1, 3, 2] { try await store.appendRaw(makeBatch(id, sequence)) }
+        let all = try await store.rawCapture(sessionID: id)
+        let times = all[.watch].map(\.timestamp)
+        for range in [times[5]...times[25], times[0]...times[0], (times.last! + 1)...(times.last! + 2)] {
+            #expect(try await store.rawCapture(sessionID: id, in: range) == all.clipped(to: range))
+        }
+    }
+
     @Test func tornWriteLosesOnlyItself() async throws {
         let folder = TemporaryFolder(), id = UUID(), file = folder.raw(id, .watch)
         var store = try SwingStore(directory: folder.url)

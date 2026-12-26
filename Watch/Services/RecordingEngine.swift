@@ -37,6 +37,12 @@ actor RecordingEngine {
         meter.reset()
     }
 
+    /// Retunes the preview. A swing in progress is dropped here; the iPhone still analyzes it.
+    func changeClub(_ config: WatchSessionConfig) {
+        guard detector != nil else { return }
+        detector = analyzer.makeDetector(source: .watch, club: config.club, settings: config.detectorSettings)
+    }
+
     var nextSequence: Int { assembler?.nextSequence ?? 0 }
 
     func ingest(_ delivery: MotionDelivery) async {

@@ -33,6 +33,7 @@ struct PracticeSetupView: View {
                 Text("Target tempo \(Format.ratio(target.tempoRatio)), give or take \(String(format: "%.1f", target.tempoTolerance))")
                     .font(.subheadline).foregroundStyle(Palette.inkSecondary)
             }
+            WristSensorNotice(club: router.club)
             Button("Start practice") { Task { await controller.start(club: router.club) } }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(controller.state != .idle)
@@ -52,6 +53,22 @@ struct PracticeSetupView: View {
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
+        }
+    }
+}
+
+/// Chips and putts cannot be detected from the phone alone.
+struct WristSensorNotice: View {
+    let club: Club
+    @Environment(PracticeController.self) private var controller
+
+    var body: some View {
+        let wrist = [SensorSource.watch, .externalLeadArm, .externalTrailArm]
+        if club.stroke.needsWristSensor, !wrist.contains(where: { controller.devices[$0]?.state.isUsable == true }) {
+            Label("\(club.displayName) needs an Apple Watch or arm sensor. Your hips move too little for your iPhone to detect these swings.",
+                  systemImage: "applewatch.slash")
+                .font(.subheadline).foregroundStyle(Palette.inkSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -90,6 +107,7 @@ struct LivePracticeView: View {
             if controller.session?.isSimulated == true { SimulatedBanner() }
             LiveHero()
             controls
+            if let club = controller.session?.club { WristSensorNotice(club: club) }
             SensorStrip()
             LiveMetrics(swing: controller.latestSwing)
             if !controller.swings.isEmpty {

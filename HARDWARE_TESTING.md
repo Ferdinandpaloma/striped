@@ -13,6 +13,7 @@
 - [ ] In `Swingwright.xcodeproj`, set your team on the app, watch and widget targets. If the bundle identifiers are taken, change the prefix in all three and in `WKCompanionAppBundleIdentifier`.
 - [ ] Turn on Developer Mode on iPhone and Apple Watch (Settings › Privacy & Security).
 - [ ] Run the `Swingwright` scheme on the iPhone. The app launches and opens to onboarding.
+- [ ] Run the `SwingwrightWatch` scheme on the watch once. This registers it with your team; until then the watch app cannot install.
 - [ ] The watch app installs (Watch app › My Watch › Available Apps if it does not appear).
 - [ ] HealthKit is accepted by the signing profile. Free teams expire after 7 days; reinstall if the app stops opening.
 

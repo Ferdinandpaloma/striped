@@ -42,7 +42,7 @@ struct SwingMotion: Sendable {
     /// Nonisolated, so parsing and reduction never run on the main actor.
     nonisolated static func load(_ swing: SwingRecord, store: any SessionStoring, settings: UserSettings) async throws -> SwingMotion {
         let t = swing.timeline
-        let capture = try await store.rawCapture(sessionID: swing.sessionID).clipped(to: t.address...max(t.address, t.finish))
+        let capture = try await store.rawCapture(sessionID: swing.sessionID, in: t.address...max(t.address, t.finish))
         try Task.checkCancellation()
         return build(timeline: t, capture: capture, settings: settings)
     }

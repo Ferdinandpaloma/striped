@@ -72,15 +72,14 @@ public final class Metronome {
     /// Updates as each tone is heard; nil until the first one.
     public private(set) var lastBeat: Beat?
 
-    @ObservationIgnored private let engine = AVAudioEngine()
-    @ObservationIgnored private let player = AVAudioPlayerNode()
-    @ObservationIgnored private var isAttached = false
+    @ObservationIgnored private let loop = LoopPlayer()
+    @ObservationIgnored private var token = 0
     @ObservationIgnored private var observer: AudioEventObserver?
     @ObservationIgnored private var playback: Task<Void, Never>?
     @ObservationIgnored private var request: (settings: MetronomeSettings, volume: Double)?
 
     public init() {
-        observer = AudioEventObserver(engine: engine) { [weak self] in self?.handle($0) }
+        observer = AudioEventObserver { [weak self] in self?.handle($0) }
     }
 
     /// Restarts with new settings when already running.
@@ -103,46 +102,36 @@ public final class Metronome {
     private func halt() {
         playback?.cancel()
         playback = nil
-        player.stop()
-        engine.stop()
+        Task { [loop, token] in await loop.stop(token) }
         lastBeat = nil
     }
 
     private func restart() {
         halt()
         guard let request else { return }
-        playback = Task { [weak self] in
+        token += 1
+        let current = token
+        playback = Task { [weak self, loop] in
             do {
                 try await AudioSessionCoordinator.shared.activate(.metronome)
                 try Task.checkCancellation()
-                guard let schedule = try self?.play(request.settings, volume: request.volume) else { return }
+                let schedule = MetronomeSchedule(request.settings, sampleRate: Double(Self.sampleRate))
+                let wav = ToneSynth.wav(schedule.renderCycle(), sampleRate: Self.sampleRate)
+                try await loop.start(wav, volume: Float(min(1, max(0, request.volume))), token: current)
                 await self?.followBeats(schedule)
             } catch is CancellationError {
-            } catch { self?.stop() }
+            } catch { if self?.token == current { self?.stop() } }
         }
     }
 
-    private func play(_ settings: MetronomeSettings, volume: Double) throws -> MetronomeSchedule {
-        let rate = engine.outputNode.outputFormat(forBus: 0).sampleRate
-        let schedule = MetronomeSchedule(settings, sampleRate: rate > 0 ? rate : 44_100)
-        guard let buffer = ToneSynth.buffer(schedule.renderCycle(), sampleRate: schedule.sampleRate) else {
-            throw SwingError.invalidState("The metronome could not start.")
-        }
-        if !isAttached { engine.attach(player); isAttached = true }
-        engine.connect(player, to: engine.mainMixerNode, format: buffer.format)
-        try engine.start()
-        player.volume = Float(min(1, max(0, volume)))
-        player.scheduleBuffer(buffer, at: nil, options: .loops)
-        player.play()
-        return schedule
-    }
+    private static let sampleRate = 44_100
 
-    /// Reads the player's own clock, so the display cannot drift from the sound.
+    /// Reads the audio device's own clock, so the display cannot drift from the sound.
     private func followBeats(_ schedule: MetronomeSchedule) async {
         while !Task.isCancelled {
             var wait = 0.02
-            if let render = player.lastRenderTime, render.isSampleTimeValid, let time = player.playerTime(forNodeTime: render) {
-                let heard = Int(time.sampleTime) - Int(AudioSessionCoordinator.outputLatency * schedule.sampleRate)
+            if let elapsed = await loop.elapsed(), !Task.isCancelled {
+                let heard = Int(((elapsed - AudioSessionCoordinator.outputLatency) * schedule.sampleRate).rounded(.down))
                 let beat = schedule.beat(at: heard)
                 if beat != lastBeat { lastBeat = beat }
                 wait = Double(schedule.next(after: heard).frame - heard) / schedule.sampleRate

@@ -64,6 +64,17 @@ final class PracticeFlowTests: XCTestCase {
         XCTAssertTrue(text(containing: "2 swings").waitForExistence(timeout: 5))
     }
 
+    func testChipsAndPuttsAskForAWristSensor() {
+        launch("-skipOnboarding", "-startTab", "practice") // real sensors, and no watch in the simulator
+        XCTAssertTrue(app.buttons["Iron"].waitForExistence(timeout: 30))
+        let notice = text(containing: "needs an Apple Watch or arm sensor")
+        XCTAssertFalse(notice.exists)
+        for club in ["Chipping", "Putting"] {
+            app.buttons[club].tap() // scrolls the row to the button
+            XCTAssertTrue(text(containing: "\(club) needs an Apple Watch").waitForExistence(timeout: 5))
+        }
+    }
+
     func testEraseReturnsToFirstLaunch() {
         launch("-skipOnboarding", "-simulated", "-startTab", "settings")
         tap("Delete all data")

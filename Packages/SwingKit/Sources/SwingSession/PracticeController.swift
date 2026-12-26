@@ -47,6 +47,8 @@ public final class PracticeController {
     private var segmentStart: Date?
     private var lastActivity = Date()
     private var isBootstrapped = false
+    private let checkpointInterval: TimeInterval = 15
+    private var lastCheckpoint: (duration: TimeInterval, sources: [SensorSource]) = (0, [])
     private var isDrainingPause = false
 
     public init(store: any SessionStoring, analyzer: any SwingAnalyzing, coach: any Coaching,
@@ -73,7 +75,8 @@ public final class PracticeController {
             settings = try await store.loadSettings()
             calibrations = try await store.loadCalibrations()
             for var stale in try await store.sessions() where stale.endDate == nil {
-                stale.endDate = stale.swings.last?.date ?? stale.startDate
+                stale.endDate = max(stale.swings.last?.date ?? stale.startDate,
+                                    stale.startDate.addingTimeInterval(stale.activeDuration))
                 try await store.save(stale)
             }
             storeRevision += 1
@@ -164,6 +167,7 @@ public final class PracticeController {
         activeSources = started
         if let session { await persist(session) }
         lastActivity = Date()
+        lastCheckpoint = (0, [])
         segmentStart = Date()
         state = .recording
         feedback?.sessionStarted(settings: settings)
@@ -182,7 +186,10 @@ public final class PracticeController {
         accumulated = elapsed()
         segmentStart = nil
         isDrainingPause = true
-        for source in activeSources { await source.pause() }
+        // Together, so a slow watch does not keep the other sensors running.
+        await withTaskGroup(of: Void.self) { group in
+            for source in activeSources { group.addTask { await source.pause() } }
+        }
         // Sources flush a final batch on pause; let the consumers drain it.
         try? await Task.sleep(for: .milliseconds(200))
         isDrainingPause = false
@@ -204,6 +211,7 @@ public final class PracticeController {
         guard isActive else { return }
         session?.club = club
         await pipeline?.setClub(club)
+        for case let remote as any RemoteSessionProviding in activeSources { await remote.changeClub(club) }
     }
 
     @discardableResult
@@ -274,7 +282,18 @@ public final class PracticeController {
         guard state == .recording else { return }
         if Date().timeIntervalSince(lastActivity) > autoStopInterval {
             await stopDetached()
-        }
+        } else { await checkpoint() }
+    }
+
+    /// Keeps sensors and duration on disk, so a session the system kills still shows what was recorded.
+    private func checkpoint() async {
+        guard var record = session, state == .recording else { return }
+        record.activeDuration = elapsed()
+        let isDue = record.activeDuration - lastCheckpoint.duration >= checkpointInterval
+        guard isDue || record.sources != lastCheckpoint.sources else { return }
+        lastCheckpoint = (record.activeDuration, record.sources)
+        // Not a change worth reloading lists for.
+        do { try await store.save(record) } catch { report(error) }
     }
 
     /// `stop()` cancels the housekeeping task, so it must not run inside it.

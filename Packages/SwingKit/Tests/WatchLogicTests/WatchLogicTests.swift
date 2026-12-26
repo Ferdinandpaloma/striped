@@ -92,6 +92,16 @@ private func config(_ club: Club = .iron, id: UUID = UUID()) -> WatchSessionConf
         check(m.handle(.stop(UUID(), .remote)) == [])
     }
 
+    @Test func clubChangeRetunesOnceAndAlwaysAnswers() {
+        var m = SessionMachine(); let c = config(); let id = c.sessionID
+        check(m.handle(.changeClub(id, .putter)) == []) // nothing running
+        _ = m.handle(.start(c, .remote)); _ = m.handle(.didStart)
+        check(m.handle(.changeClub(id, .putter)) == [.changeClub(c.with(club: .putter)), .sendStatus])
+        check(m.config?.targets == .defaults(for: .putter))
+        check(m.handle(.changeClub(id, .putter)) == [.sendStatus])
+        check(m.handle(.changeClub(UUID(), .driver)) == [])
+    }
+
     @Test func phoneSessionReplacesLocalOne() {
         var m = SessionMachine(); let a = config(), b = config(.driver)
         _ = m.handle(.start(a, .local)); _ = m.handle(.didStart)
@@ -130,6 +140,9 @@ private func config(_ club: Club = .iron, id: UUID = UUID()) -> WatchSessionConf
         let d = p.makeConfig(club: .driver, date: Date()), putt = p.makeConfig(club: .putter, date: Date())
         check(d.handedness == .left && d.watchWrist == .right && d.saveWorkout && d.targets.tempoRatio == 2.7)
         check(putt.targets == .defaults(for: .putter))
+        s.targets[.putter] = SwingTargets(tempoRatio: 1.8, backswingDuration: 0.6)
+        p.adopt(WatchSessionConfig(sessionID: UUID(), startDate: Date(), club: .driver, settings: s))
+        check(p.makeConfig(club: .putter, date: Date()).targets.tempoRatio == 1.8) // never played, still known
         let before = p
         p.adopt(WatchSessionConfig(sessionID: UUID(), startDate: Date(), club: .iron, settings: s, isCalibration: true))
         check(p == before)

@@ -14,6 +14,8 @@ struct SessionMachine: Sendable {
         case pause(UUID?, Origin)
         case resume(UUID?, Origin)
         case stop(UUID?, Origin)
+        /// From the iPhone, mid-session.
+        case changeClub(UUID, Club)
         /// Sensors are running.
         case didStart
         case didFail
@@ -27,6 +29,7 @@ struct SessionMachine: Sendable {
         case begin(WatchSessionConfig)
         case pauseRecording
         case resumeRecording
+        case changeClub(WatchSessionConfig)
         case finish
         case send(LinkMessage)
         case sendStatus
@@ -77,6 +80,18 @@ struct SessionMachine: Sendable {
             guard phase == .paused, matches(id), let config else { return [] }
             phase = .recording
             return [.resumeRecording] + (origin == .local ? [.send(.resume(config.sessionID))] : []) + [.sendStatus]
+
+        case .changeClub(let id, let club):
+            if let next = queued, next.config.sessionID == id {
+                queued = (next.config.with(club: club), next.origin)
+                return []
+            }
+            guard let config, config.sessionID == id, phase != .stopping else { return [] }
+            // Always answer: the iPhone repeats the change until a status shows it.
+            guard config.club != club else { return [.sendStatus] }
+            let changed = config.with(club: club)
+            self.config = changed
+            return [.changeClub(changed), .sendStatus]
 
         case .stop(let id, let origin):
             if let id, id == queued?.config.sessionID { queued = nil; remember(id); return [] }
@@ -161,7 +176,6 @@ enum SessionPolicy {
 /// Golfer preferences last received from the iPhone, used for sessions started on the wrist.
 struct WatchPreferences: Codable, Sendable, Equatable {
     var latest: WatchSessionConfig?
-    /// A config carries targets for its own club only, so targets are remembered per club.
     var targets: [Club: SwingTargets] = [:]
     var lastClub: Club = .iron
 
@@ -169,6 +183,7 @@ struct WatchPreferences: Codable, Sendable, Equatable {
     mutating func adopt(_ config: WatchSessionConfig) {
         guard !config.isCalibration else { return }
         latest = config
+        targets = config.clubTargets
         targets[config.club] = config.targets
         lastClub = config.club
     }

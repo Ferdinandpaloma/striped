@@ -23,8 +23,8 @@ enum Palette {
     static let neutralMark = dynamic(0x8595A3, 0x667888)
 
     // State. Always paired with a symbol and words.
-    static let good = dynamic(0x23703D, 0x63C784)
-    static let caution = dynamic(0x8A5A00, 0xE8B34A)
+    static let good = dynamic(0x1B5C31, 0x63C784)
+    static let caution = dynamic(0x6E4700, 0xE8B34A)
     static let bad = dynamic(0xA8201A, 0xFF8F87)
 
     // Fixed-dark hero surface used by the live screen and Live Activity in both appearances.

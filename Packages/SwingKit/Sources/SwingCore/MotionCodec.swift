@@ -41,14 +41,17 @@ public enum MotionCodec {
     }
 
     /// Decodes concatenated batches. A truncated tail (interrupted write) is dropped, not fatal.
-    public static func decodeAll(_ data: Data) -> [MotionBatch] {
+    /// With `range`, only samples inside it are decoded and batches without any are left out.
+    public static func decodeAll(_ data: Data, in range: ClosedRange<TimeInterval>? = nil) -> [MotionBatch] {
         var offset = 0
         var result: [MotionBatch] = []
-        while offset < data.count, let batch = try? decodeNext(data, offset: &offset) { result.append(batch) }
+        while offset < data.count, let batch = try? decodeNext(data, offset: &offset, range: range) {
+            if range == nil || !batch.samples.isEmpty { result.append(batch) }
+        }
         return result
     }
 
-    private static func decodeNext(_ data: Data, offset: inout Int) throws -> MotionBatch {
+    private static func decodeNext(_ data: Data, offset: inout Int, range: ClosedRange<TimeInterval>? = nil) throws -> MotionBatch {
         let corrupt = SwingError.corruptData("The motion recording is damaged.")
         let base = data.startIndex
         guard offset + 8 <= data.count,
@@ -61,9 +64,10 @@ public enum MotionCodec {
         var p = headerStart + headerLength
         guard header.count >= 0, header.count <= (data.count - p) / sampleStride else { throw corrupt }
         var samples: [MotionSample] = []
-        samples.reserveCapacity(header.count)
+        if range == nil { samples.reserveCapacity(header.count) }
         for _ in 0..<header.count {
             let t = Double(bitPattern: read(UInt64.self, data, p))
+            if let range, !range.contains(t) { p += sampleStride; continue }
             func f(_ i: Int) -> Double { Double(Float(bitPattern: read(UInt32.self, data, p + 8 + i * 4))) }
             samples.append(MotionSample(
                 timestamp: t,

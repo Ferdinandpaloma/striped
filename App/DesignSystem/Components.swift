@@ -165,10 +165,24 @@ struct SimulatedBanner: View {
     var body: some View {
         Label(text, systemImage: "waveform.path")
             .font(.subheadline)
+            .fixedSize(horizontal: false, vertical: true)
             .foregroundStyle(Palette.caution)
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Palette.caution.opacity(0.13), in: .rect(cornerRadius: 10))
+    }
+}
+
+/// List section header; the system's grey is too faint on `canvas`.
+struct ListHeading: View {
+    let text: String
+    nonisolated init(_ text: String) { self.text = text }
+    var body: some View { Text(text).foregroundStyle(Palette.inkSecondary) }
+}
+
+extension Section where Parent == ListHeading, Content: View, Footer == EmptyView {
+    init(heading: String, @ViewBuilder content: () -> Content) {
+        self.init(content: content, header: { ListHeading(heading) })
     }
 }
 

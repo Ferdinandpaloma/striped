@@ -133,6 +133,22 @@ private func synchronized(offset: TimeInterval) -> ClockSynchronizer {
         #expect(k.reconcile(now: 90).isEmpty)
     }
 
+    @Test func clubChangeIsRepeatedUntilTheWatchShowsIt() {
+        var k = WatchSessionCoordinator()
+        let c = config(), id = c.sessionID
+        _ = k.start(c, now: 0)
+        // Unconfirmed: the start command carries the new club.
+        #expect(k.changeClub(.putter, now: 1).isEmpty)
+        #expect(k.reconcile(now: 4) == [.start(c.with(club: .putter))])
+        _ = k.receive(.status(WatchStatus(phase: .recording, sessionID: id, club: .putter)))
+        #expect(k.reconcile(now: 60).isEmpty)
+        #expect(k.changeClub(.driver, now: 61) == [.club(id, .driver)])
+        #expect(k.changeClub(.driver, now: 61).isEmpty)
+        #expect(k.reconcile(now: 65) == [.club(id, .driver)])
+        _ = k.receive(.status(WatchStatus(phase: .recording, sessionID: id, club: .driver)))
+        #expect(k.reconcile(now: 200).isEmpty)
+    }
+
     @Test func distinguishesWristStopFromRelaunch() {
         var k = WatchSessionCoordinator()
         let c = config(), id = c.sessionID

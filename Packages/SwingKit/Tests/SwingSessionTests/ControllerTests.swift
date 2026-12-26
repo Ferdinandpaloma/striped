@@ -108,6 +108,36 @@ import SwingStore
         #expect(rig.controller.session?.endDate != nil)
     }
 
+    @Test func interruptedSessionKeepsSensorsAndDuration() async throws {
+        let rig = try Rig(sources: [.watch, .phone])
+        await rig.controller.start(club: .iron)
+        rig.watch.emit(0..<3) // no swing yet
+        let id = try #require(rig.controller.session?.id)
+        var stored: SessionRecord?
+        for _ in 0..<60 {
+            stored = try await rig.store.session(id: id)
+            if stored?.sources.isEmpty == false { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(stored?.sources == [.watch] && stored?.endDate == nil)
+        let duration = try #require(stored?.activeDuration)
+        #expect(duration > 1)
+        // The process dies here; the next launch closes the session.
+        let relaunched = try Rig(store: rig.store)
+        await relaunched.controller.bootstrap()
+        let closed = try #require(try await rig.store.session(id: id))
+        #expect(closed.sources == [.watch] && closed.endDate == closed.startDate.addingTimeInterval(closed.activeDuration))
+        await rig.controller.stop()
+    }
+
+    @Test func clubChangeReachesTheWatch() async throws {
+        let rig = try Rig(sources: [.watch])
+        await rig.controller.start(club: .iron)
+        await rig.controller.changeClub(.putter)
+        #expect(rig.watch.calls == ["start", "club putter"])
+        await rig.controller.stop()
+    }
+
     @Test func bootstrapClosesInterruptedSessionsAndLoadsState() async throws {
         let store = try SwingStore(inMemory: true), id = UUID(), start = Date(timeIntervalSince1970: 1_000)
         let line = FakeDetectorTimeline.at(5)

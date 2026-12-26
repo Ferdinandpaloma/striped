@@ -48,13 +48,4 @@ enum ToneSynth {
         for sample in samples { append(Int16((min(1, max(-1, sample)) * 32_767).rounded())) }
         return data
     }
-
-    static func buffer(_ samples: [Float], sampleRate: Double) -> AVAudioPCMBuffer? {
-        guard !samples.isEmpty, let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1),
-              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
-              let channel = buffer.floatChannelData?[0] else { return nil }
-        buffer.frameLength = AVAudioFrameCount(samples.count)
-        for (i, sample) in samples.enumerated() { channel[i] = sample }
-        return buffer
-    }
 }

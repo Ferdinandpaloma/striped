@@ -134,13 +134,8 @@ public struct DetectorConfiguration: Sendable, Hashable {
         case .pitch:
             minimumPeakRate = 1.7
             minimumBackswingRotation = 0.17
-        case .chip:
-            minimumPeakRate = 1
-            baseConfidence = 0.4 // hips barely move, so misses and false detections are expected
-            minimumForwardRotationRatio = 1.3
-            minimumBackswingRotation = 0.1
-        case .putt:
-            isEnabled = false // hips stay still while putting
+        case .chip, .putt:
+            isEnabled = false // see StrokeType.needsWristSensor
         }
     }
 }

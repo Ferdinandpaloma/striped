@@ -59,19 +59,21 @@ final class AudioEventObserver {
     enum Event: Sendable { case interruptionBegan, interruptionEnded(shouldResume: Bool), outputChanged, servicesReset }
     private var tokens: [any NSObjectProtocol] = []
 
-    /// `engine` nil for players that follow route changes by themselves.
-    init(engine: AVAudioEngine? = nil, handler: @escaping @MainActor @Sendable (Event) -> Void) {
+    init(handler: @escaping @MainActor @Sendable (Event) -> Void) {
         func observe(_ name: Notification.Name, object: Any? = nil, _ event: @escaping @Sendable (Notification) -> Event?) {
             tokens.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: nil) { note in
                 guard let event = event(note) else { return }
-                // Never handled inline: stopping an engine while it posts its own notification can deadlock.
                 Task { @MainActor in handler(event) }
             })
         }
-        // Posted when a route change alters the hardware format; the engine has already stopped.
-        if let engine { observe(.AVAudioEngineConfigurationChange, object: engine) { _ in .outputChanged } }
         #if os(iOS)
         observe(AVAudioSession.mediaServicesWereResetNotification) { _ in .servicesReset }
+        observe(AVAudioSession.routeChangeNotification) { note in
+            // The system pauses players when headphones go away.
+            let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt ?? 0
+            let reason = AVAudioSession.RouteChangeReason(rawValue: raw)
+            return reason == .oldDeviceUnavailable || reason == .newDeviceAvailable ? .outputChanged : nil
+        }
         observe(AVAudioSession.interruptionNotification) { note in
             guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
                   let type = AVAudioSession.InterruptionType(rawValue: raw) else { return nil }

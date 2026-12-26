@@ -13,15 +13,15 @@ struct SettingsView: View {
         @Bindable var controller = controller
         NavigationStack(path: $path) {
             SettingsForm {
-                Section("You") {
+                Section(heading: "You") {
                     Picker("Play", selection: Binding(get: { controller.settings.handedness }, set: {
                         controller.settings.handedness = $0; controller.settings.watchWrist = $0.leadWrist
                     })) { Text("Right-handed").tag(Handedness.right); Text("Left-handed").tag(Handedness.left) }
                     Picker("Watch wrist", selection: $controller.settings.watchWrist) { Text("Left").tag(WristSide.left); Text("Right").tag(WristSide.right) }
                     Picker("Digital Crown side", selection: $controller.settings.watchCrown) { Text("Left").tag(CrownSide.left); Text("Right").tag(CrownSide.right) }
-                    Picker("iPhone position", selection: $controller.settings.phonePlacement) { ForEach(PhonePlacement.allCases, id: \.self) { Text($0.displayName) } }
+                    Picker("iPhone position", selection: $controller.settings.phonePlacement) { ForEach(PhonePlacement.allCases, id: \.self) { Text($0.shortName) } }
                 }
-                Section("Practice") {
+                Section(heading: "Practice") {
                     NavigationLink("Targets for each club", value: Route.targets)
                     NavigationLink("Sounds and speech", value: Route.audio)
                     NavigationLink("Metronome", value: Route.metronome)
@@ -37,14 +37,14 @@ struct SettingsView: View {
                     NavigationLink("Sensors and calibration", value: Route.sensors)
                     Toggle("Simulated sensors", isOn: Binding(get: { controller.settings.useSimulatedSensors }, set: controller.setSimulated))
                         .disabled(controller.isActive)
-                } header: { Text("Sensors") } footer: {
+                } header: { ListHeading("Sensors") } footer: {
                     Text(controller.isActive ? "End your session to change this." : "Practice with generated swings and no hardware. They’re labelled and kept out of your trends.")
                 }
                 Section {
                     Toggle("Keep raw recordings", isOn: $controller.settings.keepRawRecordings)
                     Toggle("Save sessions as workouts", isOn: $controller.settings.saveWorkouts)
                     NavigationLink("Export", value: Route.export)
-                } header: { Text("Your data") } footer: { Text("Raw recordings draw the motion charts and use more storage. Workouts are saved to Health by your Apple Watch.") }
+                } header: { ListHeading("Your data") } footer: { Text("Raw recordings draw the motion charts and use more storage. Workouts are saved to Health by your Apple Watch.") }
                 Section {
                     NavigationLink("Privacy", value: Route.privacy)
                     Button("Show setup again") { controller.settings.hasCompletedOnboarding = false }.disabled(controller.isActive)
@@ -108,7 +108,7 @@ private struct ClubTargetEditor: View {
     var body: some View {
         let target = Binding(get: { controller.settings.targets(for: club) }, set: { controller.settings.targets[club] = $0 })
         SettingsForm {
-            Section("Tempo") {
+            Section(heading: "Tempo") {
                 ValueSlider(title: "Ratio", value: target.tempoRatio, range: 1...5, step: 0.1, text: Format.ratio(target.wrappedValue.tempoRatio))
                 ValueSlider(title: "Allowed either side", value: target.tempoTolerance, range: 0.1...1, step: 0.1, text: String(format: "%.1f", target.wrappedValue.tempoTolerance))
                 ValueSlider(title: "Backswing time", value: target.backswingDuration, range: 0.3...1.6, step: 0.05, text: Format.seconds(target.wrappedValue.backswingDuration))
@@ -116,7 +116,7 @@ private struct ClubTargetEditor: View {
             Section {
                 optional("Hip turn", target.hipTurnDegrees, starting: 45, range: 10...80)
                 optional("Most head rotation", target.maxHeadRotationDegrees, starting: 20, range: 2...45)
-            } header: { Text("Body") } footer: { Text("Turn a target off if you don’t want feedback on it.") }
+            } header: { ListHeading("Body") } footer: { Text("Turn a target off if you don’t want feedback on it.") }
             Section {
                 Button("Restore defaults") { controller.settings.targets[club] = nil }.disabled(controller.settings.targets[club] == nil)
             }
@@ -155,7 +155,7 @@ private struct AudioSettingsView: View {
                             Button(kind.displayName) { controller.settings.audio.spokenMetrics.append(kind) }
                         }
                     }
-                } header: { Text("Read aloud, in this order") } footer: { Text("Short lists work best between swings. A measurement is skipped when its sensor is missing.") }
+                } header: { ListHeading("Read aloud, in this order") } footer: { Text("Short lists work best between swings. A measurement is skipped when its sensor is missing.") }
             }
         }
         .toolbar { if audio.speechEnabled { EditButton() } }

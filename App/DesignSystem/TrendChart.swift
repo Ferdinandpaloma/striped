@@ -24,6 +24,7 @@ struct TrendChart: View {
     let points: [TrendPoint]
     var targetRange: ClosedRange<Double>?
     @State private var selectedDate: Date?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var selected: TrendPoint? {
         selectedDate.flatMap { date in
@@ -32,7 +33,7 @@ struct TrendChart: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: typeSize.isAccessibilitySize ? 18 : 8) {
             let shown = selected ?? points.last
             if let shown {
                 Text(kind.formatted(shown.value)).font(.figure).monospacedDigit().foregroundStyle(Palette.ink)
@@ -59,7 +60,9 @@ struct TrendChart: View {
             }
             .chartYScale(domain: .automatic(includesZero: false))
             .chartXScale(range: .plotDimension(padding: 8))
-            .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) { _ in AxisValueLabel(format: .dateTime.month(.abbreviated).day()) } }
+            .chartXAxis { AxisMarks(values: .automatic(desiredCount: typeSize.isAccessibilitySize ? 2 : 4)) { _ in
+                AxisValueLabel(format: .dateTime.month(.abbreviated).day(), collisionResolution: .greedy)
+            } }
             .chartYAxis {
                 AxisMarks(values: .automatic(desiredCount: 4)) { _ in
                     AxisGridLine().foregroundStyle(Palette.line)
@@ -67,7 +70,7 @@ struct TrendChart: View {
                 }
             }
             .chartXSelection(value: $selectedDate)
-            .frame(height: 170)
+            .frame(height: typeSize.isAccessibilitySize ? 240 : 170)
             .accessibilityLabel("\(kind.displayName), session averages")
             if targetRange != nil {
                 HStack(spacing: 6) {

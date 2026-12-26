@@ -30,6 +30,13 @@ import Testing
         #expect(worstImpact < 0.015)
     }
 
+    @Test func phoneAloneLeavesChipsAndPuttsToAWristSensor() {
+        for stroke in StrokeType.allCases {
+            #expect(DetectorConfiguration(source: .phone, stroke: stroke, sensitivity: 1).isEnabled == !stroke.needsWristSensor)
+            #expect(DetectorConfiguration(source: .watch, stroke: stroke, sensitivity: 0).isEnabled)
+        }
+    }
+
     @Test(arguments: [(StrokeType.pitch, SwingShapeFixture.pitch), (.chip, .chip), (.putt, .putt)])
     func shortGame(stroke: StrokeType, shape: SwingShapeFixture) throws {
         for hand in Handedness.allCases {

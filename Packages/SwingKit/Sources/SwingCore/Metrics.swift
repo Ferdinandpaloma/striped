@@ -104,7 +104,8 @@ public enum MetricKind: String, Codable, Sendable, CaseIterable, Identifiable, H
         switch unit {
         case .seconds: String(format: "%.2f s", value)
         case .ratio: String(format: "%.1f : 1", value)
-        case .degrees: String(format: "%.0f°", value)
+        // Small angles, such as plane deviation, would all read 0°.
+        case .degrees: String(format: abs(value) < 9.95 ? "%.1f°" : "%.0f°", value)
         case .degreesPerSecond: String(format: "%.0f°/s", value)
         case .metersPerSecond: String(format: "%.1f m/s", value)
         case .g: String(format: "%.2f g", value)

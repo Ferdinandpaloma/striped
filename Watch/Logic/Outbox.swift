@@ -118,7 +118,7 @@ struct CommandQueue: Sendable, Equatable {
             let startIndex = commands.firstIndex { if case .start(let c) = $0 { c.sessionID == id } else { false } }
             // The iPhone never heard of this session; its recording arrives as a file instead.
             if let startIndex { commands.remove(at: startIndex) } else { commands.append(message) }
-        case .status, .clockPing, .clockPong, .swing:
+        case .club, .status, .clockPing, .clockPong, .swing:
             break // stale by the time they could be delivered
         }
     }

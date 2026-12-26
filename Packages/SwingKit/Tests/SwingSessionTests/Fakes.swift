@@ -88,6 +88,7 @@ final class FakeSource: MotionSource, RemoteSessionProviding, @unchecked Sendabl
     func resume() async { log("resume") }
     func stop() async { log("stop"); onStop?(self) }
     func clockOffset() async -> ClockOffset { .zero }
+    func changeClub(_ club: Club) async { log("club \(club.rawValue)") }
     func send(_ summary: SwingSummary) async { lock.withLock { _summaries.append(summary) } }
 
     /// 50 Hz stillness over `range` with a swing-like peak at each impact.

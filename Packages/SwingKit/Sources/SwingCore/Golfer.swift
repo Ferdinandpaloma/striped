@@ -21,6 +21,14 @@ public enum PhonePlacement: String, Codable, Sendable, CaseIterable {
         case .waistband: "Waistband or belt clip"
         }
     }
+    /// Fits beside a control at large text sizes.
+    public var shortName: String {
+        switch self {
+        case .leadFrontPocket: "Lead pocket"
+        case .trailFrontPocket: "Trail pocket"
+        case .waistband: "Waistband"
+        }
+    }
 }
 
 public enum Club: String, Codable, Sendable, CaseIterable, Identifiable {
@@ -48,7 +56,11 @@ public enum Club: String, Codable, Sendable, CaseIterable, Identifiable {
     }
 }
 
-public enum StrokeType: String, Codable, Sendable, CaseIterable { case full, pitch, chip, putt }
+public enum StrokeType: String, Codable, Sendable, CaseIterable {
+    case full, pitch, chip, putt
+    /// Hips move too little in these strokes to tell them from fidgeting, so a phone alone cannot detect them.
+    public var needsWristSensor: Bool { self == .chip || self == .putt }
+}
 
 /// Golfer-owned targets. Defaults are common starting points, not a claim of an optimal swing.
 public struct SwingTargets: Codable, Sendable, Hashable {

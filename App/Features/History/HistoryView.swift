@@ -81,7 +81,7 @@ struct HistoryView: View {
                         }
                         .accessibilityAction(named: "Delete session") { if !isLive { pendingDeletion = session } }
                 }
-            } header: { Text(month.formatted(.dateTime.month(.wide).year())) }
+            } header: { ListHeading(month.formatted(.dateTime.month(.wide).year())) }
                 .listRowBackground(Palette.card)
         }
     }
@@ -116,7 +116,7 @@ private struct ProgressSections: View {
                     Text(points.isEmpty ? "None of these sessions measured this." : "One more session with this measurement will start a trend.")
                         .foregroundStyle(Palette.inkSecondary)
                 }
-            } header: { Text("Trend") } footer: {
+            } header: { ListHeading("Trend") } footer: {
                 if club == nil { Text("Each point is a session average across all clubs. Pick one club for a fairer comparison.") }
                 else { Text("Each point is a session average.") }
             }
@@ -132,7 +132,7 @@ private struct ProgressSections: View {
                         .accessibilityElement(children: .combine)
                     }
                 }
-            } header: { Text("Personal bests") }
+            } header: { ListHeading("Personal bests") }
                 .listRowBackground(Palette.card)
         }
     }

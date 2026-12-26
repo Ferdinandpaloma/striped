@@ -19,6 +19,8 @@ struct WatchSessionCoordinator: Sendable {
     private(set) var watch: Observed?
     /// The watch has taken part in the desired session at least once.
     private(set) var isConfirmed = false
+    /// Club from the newest status of the desired session; nil until one names it.
+    private var watchClub: Club?
     private var pendingStop: UUID?
     private var lastSend: TimeInterval?
     private var attempts = 0
@@ -33,6 +35,7 @@ struct WatchSessionCoordinator: Sendable {
     mutating func start(_ config: WatchSessionConfig, now: TimeInterval) -> [LinkMessage] {
         desired = Desired(config: config, phase: .recording)
         pendingStop = nil
+        watchClub = nil
         isConfirmed = watch?.sessionID == config.sessionID
         return isConfirmed ? [] : send([.start(config)], now: now)
     }
@@ -42,6 +45,13 @@ struct WatchSessionCoordinator: Sendable {
         desired?.phase = phase
         guard isConfirmed, watch?.phase != phase else { return [] }
         return send([phase == .paused ? .pause(id) : .resume(id)], now: now)
+    }
+
+    mutating func changeClub(_ club: Club, now: TimeInterval) -> [LinkMessage] {
+        guard let config = desired?.config, config.club != club else { return [] }
+        desired?.config = config.with(club: club)
+        // An unconfirmed watch gets the new club with its start command.
+        return isConfirmed ? send([.club(config.sessionID, club)], now: now) : []
     }
 
     mutating func stop(now: TimeInterval) -> [LinkMessage] {
@@ -70,7 +80,11 @@ struct WatchSessionCoordinator: Sendable {
             attempts += 1; lastSend = now
             return [.start(desired.config)]
         }
-        guard watch.phase != desired.phase else { return [] }
+        guard watch.phase != desired.phase else {
+            guard let watchClub, watchClub != desired.config.club else { return [] }
+            attempts += 1; lastSend = now
+            return [.club(id, desired.config.club)]
+        }
         attempts += 1; lastSend = now
         return [desired.phase == .paused ? .pause(id) : .resume(id)]
     }
@@ -98,7 +112,7 @@ struct WatchSessionCoordinator: Sendable {
             return desired?.config.sessionID == id ? .stop(id) : nil
         case .status(let status):
             return receive(status)
-        case .clockPing, .clockPong, .swing:
+        case .club, .clockPing, .clockPong, .swing:
             return nil
         }
     }
@@ -119,6 +133,7 @@ struct WatchSessionCoordinator: Sendable {
         watch = Observed(sessionID: id, phase: status.phase)
         if pendingStop == id, status.phase == .idle { pendingStop = nil }
         guard desired?.config.sessionID == id else { return nil }
+        if let club = status.club { watchClub = club }
         if status.phase == .idle {
             // Its stop message was lost. An idle report before confirmation is just stale.
             return isConfirmed ? .stop(id) : nil

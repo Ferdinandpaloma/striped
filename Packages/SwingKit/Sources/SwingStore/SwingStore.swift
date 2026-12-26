@@ -120,12 +120,16 @@ public actor SwingStore: SessionStoring {
         do { return try recordings.capture(sessionID) } catch { throw Self.failure("The motion recording could not be read.", error) }
     }
 
+    public func rawCapture(sessionID: UUID, in range: ClosedRange<TimeInterval>) throws -> MotionCapture {
+        do { return try recordings.capture(sessionID, in: range) } catch { throw Self.failure("The motion recording could not be read.", error) }
+    }
+
     /// Oldest session first.
     public func export(sessionIDs: [UUID], format: ExportFormat) async throws -> URL {
         let wanted = Set(sessionIDs)
         let chosen = Array(try await sessions().filter { wanted.contains($0.id) }.reversed())
         guard !chosen.isEmpty else { throw SwingError.storage("There are no saved sessions to export.") }
-        do { return try Exporter.write(chosen, format: format, folder: exports, raw: recordings.capture) }
+        do { return try Exporter.write(chosen, format: format, folder: exports, raw: { [recordings] in try recordings.capture($0) }) }
         catch { throw Self.failure("The export could not be created.", error) }
     }
 

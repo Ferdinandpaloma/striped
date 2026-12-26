@@ -45,12 +45,12 @@ struct RawRecordings {
     }
 
     /// Time-ordered without duplicate timestamps.
-    func capture(_ session: UUID) throws -> MotionCapture {
+    func capture(_ session: UUID, in range: ClosedRange<TimeInterval>? = nil) throws -> MotionCapture {
         var capture = MotionCapture()
         for source in SensorSource.allCases {
             let file = folder(session).appending(path: "\(source.rawValue).swb")
             guard FileManager.default.fileExists(atPath: file.path) else { continue }
-            var samples = MotionCodec.decodeAll(try Data(contentsOf: file, options: .mappedIfSafe))
+            var samples = MotionCodec.decodeAll(try Data(contentsOf: file, options: .mappedIfSafe), in: range)
                 .flatMap(\.samples).filter { $0.timestamp.isFinite }
             if zip(samples, samples.dropFirst()).contains(where: { $0.timestamp >= $1.timestamp }) {
                 samples.sort { $0.timestamp < $1.timestamp }

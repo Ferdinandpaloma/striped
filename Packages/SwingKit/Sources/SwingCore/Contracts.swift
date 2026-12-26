@@ -82,6 +82,8 @@ public protocol SessionStoring: Sendable {
     func appendRaw(_ batch: MotionBatch) async throws
     /// All raw samples in time order, duplicates removed.
     func rawCapture(sessionID: UUID) async throws -> MotionCapture
+    /// Only the samples inside `range`, without decoding the rest of the session.
+    func rawCapture(sessionID: UUID, in range: ClosedRange<TimeInterval>) async throws -> MotionCapture
 
     /// Writes a temporary file and returns its URL.
     func export(sessionIDs: [UUID], format: ExportFormat) async throws -> URL
@@ -147,4 +149,6 @@ public enum RemoteSessionEvent: Sendable {
 public protocol RemoteSessionProviding: AnyObject, Sendable {
     func remoteEvents() -> AsyncStream<RemoteSessionEvent>
     func send(_ summary: SwingSummary) async
+    /// Applies to the running session from now on.
+    func changeClub(_ club: Club) async
 }
