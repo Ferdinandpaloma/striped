@@ -17,6 +17,8 @@ final class PracticeActivityManager {
         var tempo: Double?
         var isOnTarget: Bool?
         var isSimulated: Bool
+        var path: PathSketch?
+        var goal: GoalProgress?
     }
 
     private static let logger = Logger(subsystem: "com.ferdinandpaloma.swingwright", category: "LiveActivity")
@@ -54,7 +56,8 @@ final class PracticeActivityManager {
             isPaused: controller.state == .paused, club: controller.session?.club,
             swingCount: controller.swings.count, tempo: tempo,
             isOnTarget: swing.flatMap { s in tempo.map { controller.settings.targets(for: s.club).contains(tempo: $0) } },
-            isSimulated: controller.session?.isSimulated ?? false)
+            isSimulated: controller.session?.isSimulated ?? false,
+            path: swing?.path, goal: controller.goalProgress)
     }
 
     private func apply(_ snapshot: Snapshot, elapsed: TimeInterval) {
@@ -62,7 +65,8 @@ final class PracticeActivityManager {
         let state = PracticeActivityAttributes.ContentState(
             clubName: snapshot.club?.displayName ?? "Practice", swingCount: snapshot.swingCount,
             tempoRatio: snapshot.tempo, isOnTarget: snapshot.isOnTarget, isPaused: snapshot.isPaused,
-            timerStart: Date().addingTimeInterval(-elapsed), elapsed: elapsed)
+            timerStart: Date().addingTimeInterval(-elapsed), elapsed: elapsed, path: snapshot.path,
+            goalSet: snapshot.goal?.currentSet, goalRequiredHits: snapshot.goal?.requiredHits, goalTitle: snapshot.goal?.goal.kind.title)
         // Longer than the controller's 15-minute auto-stop.
         let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(20 * 60))
         if let id = activityID {
