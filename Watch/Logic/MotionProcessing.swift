@@ -125,6 +125,41 @@ struct BatchAssembler: Sendable {
     }
 }
 
+/// Collects single samples into small groups. `CMMotionManager` calls back 100 times per second; handing over
+/// ten at a time keeps an hour of recording from waking the processing chain 360,000 times.
+struct SampleGrouper: Sendable {
+    static let size = 10
+    private var samples: [MotionSample] = []
+
+    /// A full group, or nil while one is still filling.
+    mutating func add(_ sample: MotionSample) -> [MotionSample]? {
+        samples.append(sample)
+        return samples.count >= Self.size ? drain() : nil
+    }
+
+    mutating func drain() -> [MotionSample] {
+        defer { samples.removeAll(keepingCapacity: true) }
+        return samples
+    }
+}
+
+/// Notices that motion stopped arriving. Two silent checks in a row are needed, because the first check after the
+/// app was suspended always finds an old delivery.
+struct StallDetector: Sendable {
+    let limit: TimeInterval
+    private var silentChecks = 0
+
+    init(limit: TimeInterval = 3) { self.limit = limit }
+
+    /// `silence` is the time since the last delivery. True once per two silent checks.
+    mutating func check(silence: TimeInterval) -> Bool {
+        silentChecks = silence > limit ? silentChecks + 1 : 0
+        guard silentChecks >= 2 else { return false }
+        silentChecks = 0
+        return true
+    }
+}
+
 /// Observed sample rate over a sliding window.
 struct RateMeter: Sendable {
     private var marks: [(time: TimeInterval, count: Int)] = []

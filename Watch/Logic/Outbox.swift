@@ -157,6 +157,8 @@ actor Outbox {
     private static let bundleExtension = "bundle"
     private static let configName = "config.json"
     private static let maxBatchesPerBundle = 600
+    /// Recordings that could not be delivered for this long are dropped, so they cannot fill the watch.
+    static let maximumAge: TimeInterval = 30 * 24 * 3600
 
     private let root: URL
     private let transport: any BatchTransport
@@ -258,7 +260,8 @@ actor Outbox {
     /// Queues everything left behind by earlier launches.
     func recoverLeftovers(excluding active: UUID?) {
         for session in sessionFolders() where session != active && ledger.count(for: session) == 0 {
-            if isCalibration(session) {
+            let config = config(session)
+            if config?.isCalibration == true || config.map({ Date().timeIntervalSince($0.startDate) > Self.maximumAge }) == true {
                 try? FileManager.default.removeItem(at: folder(session))
                 bundleCount = nil
                 continue
@@ -310,9 +313,9 @@ actor Outbox {
         folder(key.sessionID).appending(path: String(format: "%010d", key.sequence)).appendingPathExtension(Self.batchExtension)
     }
 
-    private func isCalibration(_ session: UUID) -> Bool {
+    private func config(_ session: UUID) -> WatchSessionConfig? {
         (try? Data(contentsOf: folder(session).appending(path: Self.configName)))
-            .flatMap { try? JSONDecoder().decode(WatchSessionConfig.self, from: $0) }?.isCalibration ?? false
+            .flatMap { try? JSONDecoder().decode(WatchSessionConfig.self, from: $0) }
     }
 
     private func contents(_ folder: URL) -> [URL] {
@@ -337,13 +340,18 @@ actor Outbox {
         let files = storedSequences(session).map { url(.init(sessionID: session, sequence: $0)) }
         for start in stride(from: 0, to: files.count, by: Self.maxBatchesPerBundle) {
             let group = files[start..<min(files.count, start + Self.maxBatchesPerBundle)]
-            var data = Data()
-            for file in group { if let part = try? Data(contentsOf: file) { data.append(part) } }
+            var data = Data(), included: [URL] = []
+            for file in group {
+                guard let part = try? Data(contentsOf: file) else { continue } // unreadable now, kept for later
+                data.append(part)
+                included.append(file)
+            }
+            guard !included.isEmpty else { continue }
             let target = folder(session).appending(path: UUID().uuidString).appendingPathExtension(Self.bundleExtension)
             do {
                 try data.write(to: target, options: .atomic)
                 bundleCount = nil
-                for file in group { try? FileManager.default.removeItem(at: file) }
+                for file in included { try? FileManager.default.removeItem(at: file) }
             } catch {
                 return // the single files stay and are retried at the next opportunity
             }

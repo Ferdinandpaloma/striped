@@ -13,7 +13,7 @@ private func sample(_ t: Double, rate: Double = 0) -> MotionSample {
     MotionSample(timestamp: t, attitude: .identity, rotationRate: Vector3(rate, 0, 0), userAcceleration: .zero, gravity: Vector3(0, 0, -1))
 }
 private func config(_ club: Club = .iron, id: UUID = UUID()) -> WatchSessionConfig {
-    WatchSessionConfig(sessionID: id, startDate: Date(timeIntervalSince1970: 1_000), club: club, settings: UserSettings())
+    WatchSessionConfig(sessionID: id, startDate: Date(timeIntervalSinceReferenceDate: Date().timeIntervalSinceReferenceDate.rounded()), club: club, settings: UserSettings())
 }
 
 @Suite struct MotionTests {
@@ -58,6 +58,24 @@ private func config(_ club: Club = .iron, id: UUID = UUID()) -> WatchSessionConf
     @Test func clockMatching() {
         check(MonotonicClock.matching(sampleTime: 99.5, uptime: 100, continuous: 5000) == .uptime)
         check(MonotonicClock.matching(sampleTime: 4999.5, uptime: 100, continuous: 5000) == .continuous)
+    }
+
+    @Test func groupsSamplesWithoutLosingAny() {
+        var g = SampleGrouper(); var out: [MotionSample] = []
+        for i in 0..<25 { out += g.add(sample(Double(i))) ?? [] }
+        check(out.count == 20)
+        out += g.drain()
+        check(out.map(\.timestamp) == (0..<25).map(Double.init))
+        check(g.drain().isEmpty)
+    }
+
+    @Test func stallNeedsTwoSilentChecks() {
+        var s = StallDetector(limit: 3)
+        check(!s.check(silence: 500)) // just woken from suspension
+        check(!s.check(silence: 0.1))
+        check(!s.check(silence: 4))
+        check(s.check(silence: 6))
+        check(!s.check(silence: 4)) // restarted: gets another chance
     }
 
     @Test func rate() throws {
@@ -169,6 +187,55 @@ private func config(_ club: Club = .iron, id: UUID = UUID()) -> WatchSessionConf
         // Once caught up, the iPhone's lower count wins.
         _ = tally.received(SwingSummary(count: 4, tempoRatio: 3, isOnTarget: true), isCaughtUp: true, at: t + 210)
         check(tally.count == 4)
+    }
+
+    @Test func pathBelongsToTheLatestSwing() throws {
+        let t = Date(); var tally = SwingTally()
+        let path = try #require(PathSketch(x: [0, 1, 2, 3], y: [0, 1, 1, 0], top: 1, impact: 3))
+        let goal = GoalProgress(goal: PracticeGoal(kind: .steadyTempo, startDate: t), level: 2, isComplete: false,
+                                currentSet: [true, false], requiredHits: 6, requirement: "")
+        _ = tally.detectedLocally(tempo: 3, isOnTarget: true, at: t)
+        _ = tally.received(SwingSummary(count: 1, tempoRatio: 3, isOnTarget: true, path: path, goal: goal), isCaughtUp: true, at: t + 1)
+        check(tally.path == path && tally.goal == goal)
+        _ = tally.detectedLocally(tempo: 2, isOnTarget: false, at: t + 20)
+        check(tally.path == nil && tally.goal == goal)
+    }
+
+    @Test func tuningReachesTheWatchDetector() {
+        var s = UserSettings(), tuning = DetectorTuning()
+        tuning.peakRateScale = 0.8
+        s.detectorTuning = [StrokeType.full.rawValue: tuning]
+        s.goal = PracticeGoal(kind: .quietHead, startDate: Date())
+        let c = WatchSessionConfig(sessionID: UUID(), startDate: Date(), club: .driver, settings: s)
+        check(c.detectorSettings.detectorTuning == s.detectorTuning)
+        var p = WatchPreferences()
+        p.adopt(c)
+        let local = p.makeConfig(club: .iron, date: Date())
+        check(local.detectorTuning == s.detectorTuning && local.goalTitle == c.goalTitle)
+    }
+
+    @Test func forgottenSessionsEnd() {
+        let t = Date(timeIntervalSince1970: 0)
+        check(!SessionPolicy.shouldStop(.recording, lastActivity: t, now: t + 19 * 60))
+        check(SessionPolicy.shouldStop(.recording, lastActivity: t, now: t + 21 * 60))
+        check(!SessionPolicy.shouldStop(.paused, lastActivity: t, now: t + 21 * 60))
+        check(SessionPolicy.shouldStop(.paused, lastActivity: t, now: t + 61 * 60))
+        check(!SessionPolicy.shouldStop(.idle, lastActivity: t, now: t + 1e6))
+    }
+
+    @Test func noticeShowsTheMostImportantProblem() {
+        func notice(recording: Bool = true, denied: Bool = false, missing: Bool = false, awake: Bool = false,
+                    reachable: Bool = true, pending: Int = 0) -> WatchNotice? {
+            WatchNotice(isRecording: recording, isMotionDenied: denied, isMotionMissing: missing, recordsOnlyWhileAwake: awake,
+                        isPhoneReachable: reachable, pendingCount: pending)
+        }
+        check(notice(pending: 2) == nil)
+        check(notice(pending: 9) == .sending(9))
+        check(notice(recording: false, pending: 1) == .sending(1))
+        check(notice(recording: false, reachable: false) == nil)
+        check(notice(reachable: false, pending: 9) == .savingOnWatch)
+        check(notice(missing: true, awake: true, reachable: false) == .noMotion)
+        check(notice(denied: true, missing: true) == .motionDenied)
     }
 
     @Test func timerExcludesPauses() {
@@ -316,6 +383,18 @@ final class FakeTransport: BatchTransport {
         await second.resume(c.sessionID)
         await second.close(c.sessionID, keepUndelivered: true)
         check(transport.state.withLock { $0.sent.map(\.sequence) } == [0, 1, 2])
+    }
+
+    @Test func veryOldLeftoversAreDiscarded() async throws {
+        transport.state.withLock { $0.reachable = false }
+        var old = config(), recent = config()
+        old.startDate = Date().addingTimeInterval(-Outbox.maximumAge - 60)
+        recent.startDate = Date().addingTimeInterval(-3600)
+        let o = box()
+        for c in [old, recent] { try await o.open(c); try await o.enqueue(batch(c, 0)) }
+        await box().recoverLeftovers(excluding: nil)
+        check(transport.state.withLock { $0.files.map(\.1) } == [recent.sessionID])
+        check(leftovers == 3) // folder, config and bundle of the recent session
     }
 
     @Test func calibrationLeftoversAreDiscarded() async throws {
