@@ -17,6 +17,7 @@ struct AppEnvironment {
         AppEnvironment(
             controller: PracticeController(
                 store: try SwingStore(), analyzer: SwingAnalyzer(), coach: CoachingEngine(), feedback: FeedbackEngine(),
+                labels: ShotLabelListener(),
                 sources: HardwareSensors.makeSources(), simulatedSources: SimulatedSensors.makeSources()),
             metronome: Metronome())
     }
