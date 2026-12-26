@@ -8,7 +8,7 @@
 | `swift test` in Packages/SwingKit | 305 pass |
 | Sensor and audio tests on the iOS simulator | 85 pass, including the metronome |
 | iOS + watchOS + widget simulator build | Succeeds, no compiler warnings |
-| Watch build for hardware (arm64, arm64_32), unsigned | Succeeds |
+| Release build for iPhone and watch hardware (arm64, arm64_32), unsigned | Succeeds, no compiler warnings |
 | UI tests | 18 pass: 13 flows and 5 accessibility audits over 20 screens |
 | Watch and iPhone link logic run against each other | 600 random sessions with lost messages and disconnections: both sides agree afterwards, every batch arrives once |
 | Upgrade of a version 0.1.0 data store | Tested with a stored fixture, nothing lost |
