@@ -56,7 +56,7 @@ struct DetectionTuningView: View {
     }
 
     private func title(_ session: SessionRecord) -> String {
-        session.startDate.formatted(date: .abbreviated, time: .shortened) + ", \(session.club.displayName)" + (session.isSimulated ? " (simulated)" : "")
+        session.startDate.formatted(.dateTime.month().day().hour().minute()) + ", \(session.club.displayName)" + (session.isSimulated ? " (simulated)" : "")
     }
 
     private func load() {
