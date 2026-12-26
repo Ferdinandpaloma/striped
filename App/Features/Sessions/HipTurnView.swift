@@ -9,27 +9,39 @@ struct HipTurnView: View {
         var top: Double
         /// Degrees open at impact; negative is still turned away.
         var impact: Double?
+        /// The recorded motion, when there is one.
+        var curve: HipTurnCurve?
+        /// Seconds.
+        var backswing = 0.8
+        var downswing = 0.27
+
+        /// Degrees away from the target, some seconds after takeaway. Holds at impact.
+        func away(at time: Double) -> Double {
+            if let curve { return -curve.value(at: time / max(0.1, backswing + downswing)) }
+            func ease(_ x: Double) -> Double { let x = min(1, max(0, x)); return x * x * (3 - 2 * x) }
+            guard time > backswing, let impact else { return top * ease(time / max(0.1, backswing)) }
+            return top - (top + impact) * ease((time - backswing) / max(0.1, downswing))
+        }
     }
     enum Angle: String, CaseIterable { case downTheLine = "Down the line", address = "At address" }
 
     /// One swing, or every swing behind an average.
     let turns: [Turn]
-    /// What is replayed.
+    /// What the drawing is described as.
     let average: Turn
-    /// Seconds, for replaying at a true rhythm.
-    let backswing: Double
-    let downswing: Double
     let handedness: Handedness
 
     @State private var angle = Angle.downTheLine
-    /// Degrees away from the target during a replay.
-    @State private var replayed: Double?
+    /// When the replay began.
+    @State private var started: Date?
     @State private var task: Task<Void, Never>?
-    @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HipDrawing(turns: turns, moving: replayed ?? 0, isReplaying: replayed != nil, mirror: handedness.mirror, isFromAddress: angle == .address)
+            TimelineView(.animation(paused: started == nil)) { timeline in
+                let moving = started.map { start in turns.map { $0.away(at: timeline.date.timeIntervalSince(start)) } }
+                HipDrawing(turns: turns, moving: moving, mirror: handedness.mirror, isFromAddress: angle == .address)
+            }
                 .frame(height: 260)
                 .accessibilityElement()
                 .accessibilityLabel(words)
@@ -44,7 +56,7 @@ struct HipTurnView: View {
                 VStack(alignment: .leading) { controls }
             }
         }
-        .onChange(of: average) { cancel() }
+        .onChange(of: turns) { cancel() }
         .onDisappear(perform: cancel)
     }
 
@@ -86,7 +98,7 @@ struct HipTurnView: View {
             .foregroundStyle(Palette.ink).frame(minHeight: 44).contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Shows the turn at a quarter of its real speed")
+        .accessibilityHint("Shows the turn at its real speed")
     }
 
     private var words: String {
@@ -95,44 +107,34 @@ struct HipTurnView: View {
         return top + ", and \(Int(abs(impact).rounded())) degrees \(impact >= 0 ? "open" : "closed") at estimated impact"
     }
 
-    private func cancel() { task?.cancel(); task = nil; replayed = nil }
+    private func cancel() { task?.cancel(); task = nil; started = nil }
 
+    /// Every swing starts together and keeps its own pace, so a quick one reaches impact first.
     private func replay() {
         cancel()
-        replayed = 0
-        let back = max(0.2, backswing) * 4, down = max(0.1, downswing) * 4
+        started = .now
+        let longest = turns.map { $0.backswing + ($0.impact == nil ? 0 : $0.downswing) }.max() ?? 1
         task = Task {
-            @MainActor func turn(to angle: Double, over seconds: Double) async throws {
-                withAnimation(reducesMotion ? nil : .easeInOut(duration: seconds)) { replayed = angle }
-                try await Task.sleep(for: .seconds(seconds))
-            }
-            do {
-                try await Task.sleep(for: .milliseconds(300))
-                try await turn(to: average.top, over: back)
-                if let impact = average.impact { try await turn(to: -impact, over: down) }
-                try await Task.sleep(for: .seconds(1))
-                replayed = nil
-            } catch {}
+            try? await Task.sleep(for: .seconds(longest + 0.1))
+            if !Task.isCancelled { started = nil }
         }
     }
 }
 
-private struct HipDrawing: View, Animatable {
+private struct HipDrawing: View {
     let turns: [HipTurnView.Turn]
-    nonisolated var moving: Double
-    let isReplaying: Bool
+    /// Degrees away from the target for each swing during a replay.
+    let moving: [Double]?
     /// 1 for a right-hander, −1 for a left-hander.
     let mirror: Double
     let isFromAddress: Bool
-
-    nonisolated var animatableData: Double { get { moving } set { moving = newValue } }
 
     /// Half of the pelvis is 1, or 7.1 inches.
     private static let inch = 1 / 7.1
 
     var body: some View {
         Canvas { context, size in
-            let pen = Pen(context: context), unit = min(size.height / 2.75, size.width / 3.6)
+            let pen = Pen(context: context), unit = min(size.height / 2.95, size.width / 3.6)
             let centre = CGPoint(x: size.width / 2 - (isFromAddress ? 0 : mirror * unit * 0.1), y: size.height / 2 + (isFromAddress ? unit * 0.15 : 0))
             /// From distances toward the target and toward the ball.
             func place(_ target: Double, _ ball: Double) -> CGPoint {
@@ -145,7 +147,7 @@ private struct HipDrawing: View, Animatable {
                 return place(lead * cos(a) - front * sin(a), lead * sin(a) + front * cos(a))
             }
             func pelvis(_ degrees: Double) -> [CGPoint] {
-                let r = 0.4
+                let r = 0.45
                 let ends = (0...40).map { i -> CGPoint in
                     let a = Double(i) / 40 * .pi
                     return onBody(1 - r + r * sin(a), r * cos(a), degrees)
@@ -155,9 +157,9 @@ private struct HipDrawing: View, Animatable {
                 }
                 return ends + [ends[0]]
             }
-            func hips(_ degrees: Double, _ color: Color, width: Double = 1.5) {
+            func hips(_ degrees: Double, _ color: Color, width: Double = 1.3) {
                 pen.line(pelvis(degrees), color, width: width)
-                pen.line([onBody(0, 0.12, degrees), onBody(0, 0.68, degrees)], color, width: width)
+                pen.line([onBody(0, 0, degrees), onBody(0, 0.66, degrees)], color, width: width)
                 pen.dot(onBody(0.86, 0, degrees), 4, color)
             }
             func label(_ text: String, _ at: CGPoint, _ anchor: UnitPoint = .center, _ font: Font = .aside) {
@@ -166,16 +168,16 @@ private struct HipDrawing: View, Animatable {
 
             // Feet, toes toward the ball and turned out a little.
             for side in [1.0, -1] {
-                let heel = place(side * 0.94, -0.36), toe = place(side * 1.08, 0.56)
+                let heel = place(side * 0.98, -0.28), toe = place(side * 1.22, 0.6)
                 pen.line([heel, toe], Palette.shade, width: unit * 0.4)
-                pen.line([place(side * 1.04, 0.3), toe], Palette.shade, width: unit * 0.47)
+                pen.line([place(side * 1.13, 0.27), toe], Palette.shade, width: unit * 0.47)
             }
             pen.line(pelvis(0), Palette.inkSecondary, width: 1.3, dash: [3, 4])
             pen.line([place(0, 0), place(0, 0.6)], Palette.inkSecondary, width: 1, dash: [3, 4])
             pen.ring(onBody(0.86, 0, 0), 4, Palette.inkSecondary, width: 1.3)
 
-            if isReplaying {
-                hips(moving, moving >= 0 ? Palette.backswing : Palette.downswing, width: 2.5)
+            if let moving {
+                for degrees in moving { hips(degrees, Palette.ink.opacity(0.8)) }
             } else {
                 for turn in turns { if let impact = turn.impact { hips(-impact, Palette.downswing) } }
                 for turn in turns { hips(turn.top, Palette.backswing) }

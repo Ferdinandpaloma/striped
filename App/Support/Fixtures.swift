@@ -55,12 +55,20 @@ enum Fixtures {
             metrics.append(Metric(kind: .swingPlaneAngle, value: 52 + wobble, provenance: .estimated, confidence: 0.55, sources: [.watch]))
             metrics.append(Metric(kind: .wristRotationAtImpact, value: 4 + wobble * 2, provenance: .estimated, confidence: 0.45, sources: [.watch]))
         }
+        // Swings differ in shape as well as in size. Ends at the hip values above.
+        let turn = withHips ? HipTurnCurve(degrees: (0..<HipTurnCurve.pointCount).map { point in
+            let time = Double(point) / Double(HipTurnCurve.pointCount - 1), top = back / (back + down) - 0.03
+            func ease(_ x: Double) -> Double { x * x * (3 - 2 * x) }
+            let degrees = time < top ? -(43 + wobble) * ease(pow(time / top, 1 + wobble * 0.15))
+                : -(43 + wobble) + (74 + wobble * 4) * ease((time - top) / (1 - top))
+            return Float(degrees)
+        }) : nil
         // Generating motion is slow, so only the latest session has it.
         let motion = hasMotion ? motion(index, club: club, back: back, down: down) : nil
         return SwingRecord(sessionID: session, index: index, date: date, club: club,
                            timeline: motion?.timeline ?? timeline(back: back, down: down), metrics: metrics,
                            quality: quality, confidence: 0.84, isSimulated: true, isPracticeSwing: index == 5,
-                           label: index == 3 && club == .iron ? "7 iron" : nil, path: motion.flatMap(sketch))
+                           label: index == 3 && club == .iron ? "7 iron" : nil, path: motion.flatMap(sketch), hipTurn: turn)
     }
 
     private static func timeline(back: Double, down: Double) -> SwingTimeline {

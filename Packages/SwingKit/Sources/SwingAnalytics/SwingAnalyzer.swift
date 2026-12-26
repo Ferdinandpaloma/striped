@@ -60,7 +60,7 @@ public struct SwingAnalyzer: SwingAnalyzing {
         }
 
         var metrics = tempo(swing, stream: streams[swing.source])
-        var path: PathSketch?
+        var path: PathSketch?, hipTurn: HipTurnCurve?
         let lead: SensorSource? = context.settings.watchIsOnLeadWrist ? .watch : nil
         let wrist = [lead, .externalLeadArm, .watch, .externalTrailArm].compactMap { $0 }.first { streams[$0] != nil }
         var wristPeak: TimeInterval?, hipPeak: TimeInterval?
@@ -70,7 +70,7 @@ public struct SwingAnalyzer: SwingAnalyzing {
         }
         if let head = streams[.headphones] { metrics += headMetrics(head, timeline: t) }
         if let phone = streams[.phone] {
-            metrics += hipMetrics(phone, timeline: t, context: context, peak: &hipPeak)
+            metrics += hipMetrics(phone, timeline: t, context: context, peak: &hipPeak, curve: &hipTurn)
         }
         if let wrist, let wristPeak, let hipPeak, let a = streams[wrist], let b = streams[.phone] {
             // The two clocks err independently.
@@ -84,7 +84,7 @@ public struct SwingAnalyzer: SwingAnalyzing {
         }
         metrics.removeAll { !$0.value.isFinite }
         let data = streams[swing.source]?.dataFactor ?? 0.4
-        return SwingAnalysis(metrics: metrics, quality: quality, confidence: min(1, swing.confidence * data), path: path)
+        return SwingAnalysis(metrics: metrics, quality: quality, confidence: min(1, swing.confidence * data), path: path, hipTurn: hipTurn)
     }
 
     // MARK: Groups
@@ -249,7 +249,7 @@ public struct SwingAnalyzer: SwingAnalyzing {
     }
 
     private func hipMetrics(_ stream: Stream, timeline t: SwingTimeline, context: AnalysisContext,
-                            peak: inout TimeInterval?) -> [Metric] {
+                            peak: inout TimeInterval?, curve: inout HipTurnCurve?) -> [Metric] {
         let range = stream.indices(t.takeaway, t.impact)
         guard range.count >= 3, stream.covers(t.impact) else { return [] }
         let waist = context.settings.phonePlacement == .waistband
@@ -290,6 +290,12 @@ public struct SwingAnalyzer: SwingAnalyzing {
         add(.hipTurnDownswing, max(0, last - turn[deepest]).degrees, .estimated, 0.9)
         // The first value is measured from the address attitude, so the last one is too.
         add(.hipTurnAtImpact, last.degrees, .estimated, 0.85)
+        curve = HipTurnCurve(degrees: (0..<HipTurnCurve.pointCount).map { point in
+            let time = t.takeaway + (t.impact - t.takeaway) * Double(point) / Double(HipTurnCurve.pointCount - 1)
+            let place = min(Double(turn.count - 1), max(0, (time - stream.start) / Stream.interval - Double(range.lowerBound)))
+            let i = min(Int(place), turn.count - 2)
+            return Float((turn[i] + (turn[i + 1] - turn[i]) * (place - Double(i))).degrees)
+        })
         return output
     }
 

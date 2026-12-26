@@ -7,12 +7,14 @@ import UIKit
 extension Font {
     static let screenHeading = custom("Fraunces-SemiBoldItalic", size: 23, relativeTo: .title2)
     static let cardHeading = custom("Fraunces-SemiBold", size: 18, relativeTo: .headline)
-    static let figure = custom("DMMono-Medium", size: 19, relativeTo: .title3)
+    static let figure = custom("DMMono-Medium", size: 17, relativeTo: .title3)
     static let figureLarge = custom("Fraunces-SemiBold", size: 34, relativeTo: .largeTitle)
     static let numeral = custom("Fraunces-LightItalic", size: 50, relativeTo: .largeTitle)
     static let mono = custom("DMMono-Regular", size: 15, relativeTo: .subheadline)
     /// Column names and other small labels.
     static let label = custom("DMMono-Regular", size: 12, relativeTo: .caption)
+    /// Units and qualifiers beside a figure.
+    static let unit = custom("DMMono-Regular", size: 10.5, relativeTo: .caption2)
     static let aside = custom("Fraunces-Italic", size: 15, relativeTo: .subheadline)
     static func display(_ size: CGFloat) -> Font { custom("Fraunces-SemiBold", fixedSize: size) }
 }

@@ -112,14 +112,15 @@ public struct SwingRecord: Codable, Sendable, Hashable, Identifiable {
     /// The golfer's own words, for example "7 iron".
     public var label: String?
     public var path: PathSketch?
+    public var hipTurn: HipTurnCurve?
 
     public init(id: UUID = UUID(), sessionID: UUID, index: Int, date: Date, club: Club, timeline: SwingTimeline,
                 metrics: [Metric], quality: [StreamQuality], confidence: Double,
-                isSimulated: Bool = false, isPracticeSwing: Bool = false, label: String? = nil, path: PathSketch? = nil) {
+                isSimulated: Bool = false, isPracticeSwing: Bool = false, label: String? = nil, path: PathSketch? = nil, hipTurn: HipTurnCurve? = nil) {
         self.id = id; self.sessionID = sessionID; self.index = index; self.date = date; self.club = club
         self.timeline = timeline; self.metrics = metrics; self.quality = quality
         self.confidence = confidence; self.isSimulated = isSimulated; self.isPracticeSwing = isPracticeSwing
-        self.label = label; self.path = path
+        self.label = label; self.path = path; self.hipTurn = hipTurn
     }
 
     public func metric(_ kind: MetricKind) -> Metric? { metrics.first { $0.kind == kind } }

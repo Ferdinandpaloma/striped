@@ -126,6 +126,8 @@ final class PracticeFlowTests: XCTestCase {
     func testOneSwingIsShownInEveryChapter() {
         launch("-skipOnboarding", "-simulated", "-seedFixtures", "-openLatestSession")
         XCTAssertTrue(app.staticTexts["Tempo by swing"].waitForExistence(timeout: 30))
+        tap("Replay")
+        sleep(2)
         tap("Next: Swing 1")
         XCTAssertTrue(app.buttons["Showing Swing 1"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Showing Average"].exists, "Every chapter follows the choice")

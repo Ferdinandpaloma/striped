@@ -52,8 +52,9 @@ public struct SwingAnalysis: Sendable, Hashable {
     public var quality: [StreamQuality]
     public var confidence: Double
     public var path: PathSketch?
-    public init(metrics: [Metric], quality: [StreamQuality], confidence: Double, path: PathSketch? = nil) {
-        self.metrics = metrics; self.quality = quality; self.confidence = confidence; self.path = path
+    public var hipTurn: HipTurnCurve?
+    public init(metrics: [Metric], quality: [StreamQuality], confidence: Double, path: PathSketch? = nil, hipTurn: HipTurnCurve? = nil) {
+        self.metrics = metrics; self.quality = quality; self.confidence = confidence; self.path = path; self.hipTurn = hipTurn
     }
 }
 

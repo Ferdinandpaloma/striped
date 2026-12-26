@@ -16,6 +16,22 @@ public struct PathSketch: Codable, Sendable, Hashable {
     }
 }
 
+/// Hip turn from takeaway to estimated impact at even time steps, for replaying a swing. Degrees from address,
+/// positive toward the target.
+public struct HipTurnCurve: Codable, Sendable, Hashable {
+    public static let pointCount = 32
+    public var degrees: [Float]
+    public init?(degrees: [Float]) {
+        guard degrees.count == Self.pointCount, degrees.allSatisfy({ $0.isFinite && abs($0) <= 360 }) else { return nil }
+        self.degrees = degrees
+    }
+    /// `progress` runs from 0 at takeaway to 1 at impact.
+    public func value(at progress: Double) -> Double {
+        let place = min(1, max(0, progress)) * Double(degrees.count - 1), i = min(Int(place), degrees.count - 2)
+        return Double(degrees[i]) + (Double(degrees[i + 1]) - Double(degrees[i])) * (place - Double(i))
+    }
+}
+
 /// Something the golfer chooses to work on. Progress is always recomputed from recorded swings.
 public struct PracticeGoal: Codable, Sendable, Hashable {
     public enum Kind: String, Codable, Sendable, CaseIterable, Identifiable {

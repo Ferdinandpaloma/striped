@@ -20,7 +20,8 @@ func makeSwing(_ session: UUID, _ index: Int) -> SwingRecord {
                   Metric(kind: .hipTurnBackswing, value: 43.5, provenance: .estimated, confidence: 0.6, sources: [.phone])],
         quality: [StreamQuality(source: .watch, sampleRate: 99.5, completeness: 0.98, largestGap: 0.03, clockUncertainty: 0.004)],
         confidence: 0.85, isSimulated: true, isPracticeSwing: index == 2,
-        label: index == 1 ? "7 iron" : nil, path: PathSketch(x: [0, -1, 0.5, 1], y: [0, 1, 0, 1], top: 1, impact: 2))
+        label: index == 1 ? "7 iron" : nil, path: PathSketch(x: [0, -1, 0.5, 1], y: [0, 1, 0, 1], top: 1, impact: 2),
+        hipTurn: HipTurnCurve(degrees: (0..<32).map { -Float($0) }))
 }
 
 func makeSession(swings: Int = 3, start: Double = 1_700_000_000.5, notes: String = "") -> SessionRecord {

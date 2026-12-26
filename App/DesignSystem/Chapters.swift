@@ -155,7 +155,7 @@ struct StatStrip: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(cell.label).textCase(.uppercase).font(.label).foregroundStyle(Palette.inkSecondary)
             figure(cell)
-            if let note = cell.note { Text(note).font(.label).foregroundStyle(Palette.inkSecondary) }
+            if let note = cell.note { Text(note).font(.unit).foregroundStyle(Palette.inkSecondary) }
         }
         .padding(.horizontal, 9).padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -168,7 +168,7 @@ struct StatStrip: View {
         guard let value = cell.value else { return Text("–").font(.figure).foregroundStyle(Palette.inkSecondary) }
         let tail = [cell.unit, cell.qualifier].compactMap { $0 }.map { " " + $0 }.joined()
         let number = Text(value).font(.figure).foregroundStyle(cell.isGood ? Palette.good : Palette.ink)
-        return Text("\(number)\(Text(tail).font(.label).foregroundStyle(Palette.inkSecondary))")
+        return Text("\(number)\(Text(tail).font(.unit).foregroundStyle(Palette.inkSecondary))")
     }
 }
 

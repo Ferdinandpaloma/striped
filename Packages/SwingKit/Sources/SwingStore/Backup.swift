@@ -160,6 +160,7 @@ final class BackupReader {
             record.swings[i].sessionID = record.id
             // Decoding does not check the indices that drawing relies on.
             record.swings[i].path = record.swings[i].path.flatMap { PathSketch(x: $0.x, y: $0.y, top: $0.top, impact: $0.impact) }
+            record.swings[i].hipTurn = record.swings[i].hipTurn.flatMap { HipTurnCurve(degrees: $0.degrees) }
         }
         return record
     }

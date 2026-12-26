@@ -196,7 +196,7 @@ public actor SwingPipeline {
                 sessionID: sessionID, index: swingCount,
                 date: anchorDate.addingTimeInterval(swing.timeline.impact - (anchorTime ?? swing.timeline.impact)),
                 club: club, timeline: swing.timeline, metrics: analysis.metrics, quality: analysis.quality,
-                confidence: analysis.confidence, isSimulated: isSimulated, path: analysis.path))
+                confidence: analysis.confidence, isSimulated: isSimulated, path: analysis.path, hipTurn: analysis.hipTurn))
         }
         return output
     }

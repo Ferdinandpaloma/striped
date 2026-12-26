@@ -102,11 +102,14 @@ struct SessionChapters: View {
     // MARK: Hips
 
     private func turn(_ swing: SwingRecord) -> HipTurnView.Turn? {
-        swing.value(.hipTurnBackswing).map { .init(top: $0, impact: swing.value(.hipTurnAtImpact)) }
+        swing.value(.hipTurnBackswing).map {
+            .init(top: $0, impact: swing.value(.hipTurnAtImpact), curve: swing.hipTurn,
+                  backswing: swing.timeline.top - swing.timeline.takeaway, downswing: swing.timeline.impact - swing.timeline.top)
+        }
     }
 
     private var hips: some View {
-        Chapter(number: 3, title: "Hips", explanation: "How far your hips turn from address, estimated from the phone in your pocket or on your belt. A phone in a pocket partly follows your leg, so compare your own swings instead of aiming for an exact number. Sway stays empty, because a phone in a pocket cannot measure sideways movement as a distance.") {
+        Chapter(number: 3, title: "Hips", explanation: "How far your hips turn from address, estimated from the phone in your pocket or on your belt. A phone in a pocket partly follows your leg, so compare your own swings instead of aiming for an exact number. Replay runs at real speed; swings recorded before the turn itself was saved move evenly between address, top and impact. Sway stays empty, because a phone in a pocket cannot measure sideways movement as a distance.") {
             if has(.hipTurnBackswing) {
                 stepper
                 StatStrip(groups: [
@@ -115,8 +118,7 @@ struct SessionChapters: View {
                 ])
                 if let top = value(.hipTurnBackswing) {
                     let shown = HipTurnView.Turn(top: top, impact: value(.hipTurnAtImpact))
-                    HipTurnView(turns: swing == nil ? counted.compactMap(turn) : [shown], average: shown,
-                                backswing: value(.backswingDuration) ?? 0.8, downswing: value(.downswingDuration) ?? 0.27, handedness: settings.handedness)
+                    HipTurnView(turns: (swing.map { [$0] } ?? counted).compactMap(turn), average: shown, handedness: settings.handedness)
                 } else {
                     Text("Hip turn was not measured for this swing.").foregroundStyle(Palette.inkSecondary)
                 }

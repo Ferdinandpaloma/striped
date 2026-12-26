@@ -103,6 +103,7 @@ import SwingStore
         #expect(pieces.swings.map(\.metrics) == whole.swings.map(\.metrics))
         #expect(pieces.swings.map(\.quality) == whole.swings.map(\.quality))
         #expect(pieces.swings.map(\.path) == whole.swings.map(\.path))
+        #expect(pieces.swings.map(\.hipTurn) == whole.swings.map(\.hipTurn))
         #expect(pieces.swings.map(\.club) == whole.swings.map(\.club))
         #expect(pieces.swings.map(\.date) == whole.swings.map(\.date))
         // Every event has its own identifier.

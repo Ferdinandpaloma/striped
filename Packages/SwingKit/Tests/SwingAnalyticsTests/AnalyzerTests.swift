@@ -142,6 +142,21 @@ import Testing
     }
 
     @Test(arguments: Handedness.allCases)
+    func hipCurveFollowsTheTurn(hand: Handedness) throws {
+        let setup = Setup(hand: hand), shape = SwingShapeFixture.full(hand), result = try setup.run()
+        let curve = try #require(result.hipTurn)
+        func metric(_ k: MetricKind) throws -> Double { try #require(result.metrics.first { $0.kind == k }).value }
+        #expect(abs(curve.value(at: 1) - (try metric(.hipTurnAtImpact))) < 1)
+        #expect(abs(curve.value(at: 0)) < 2)
+        #expect(abs(Double(curve.degrees.min()!) + (try metric(.hipTurnBackswing))) < 2)
+        // Halfway through as well, against the motion that made the samples.
+        let halfway = shape.takeaway + (shape.impact - shape.takeaway) / 2
+        let expected = hand.mirror * shape.hip(halfway, lead: setup.lead).0.twist(about: Vector3(0, 0, 1)).degrees
+        #expect(abs(curve.value(at: 0.5) - expected) < 4, "\(expected)")
+        #expect(HipTurnCurve(degrees: [1, 2]) == nil && HipTurnCurve(degrees: Array(repeating: .nan, count: 32)) == nil)
+    }
+
+    @Test(arguments: Handedness.allCases)
     func balanceAndHipsAtImpact(hand: Handedness) throws {
         func value(_ a: SwingAnalysis, _ k: MetricKind) throws -> Double { try #require(a.metrics.first { $0.kind == k }).value }
         let short = try Setup(hand: hand, shape: { $0.followAngle = deg(75) }).run()
