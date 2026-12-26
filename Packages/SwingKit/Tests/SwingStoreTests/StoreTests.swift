@@ -10,7 +10,7 @@ final class TemporaryFolder {
     func raw(_ session: UUID, _ source: SensorSource) -> URL { url.appending(path: "Raw/\(session.uuidString)/\(source.rawValue).swb") }
 }
 
-private func makeSwing(_ session: UUID, _ index: Int) -> SwingRecord {
+func makeSwing(_ session: UUID, _ index: Int) -> SwingRecord {
     let t = Double(index) * 10
     return SwingRecord(
         sessionID: session, index: index, date: Date(timeIntervalSince1970: 1_700_000_000.123 + t), club: .driver,
@@ -19,10 +19,11 @@ private func makeSwing(_ session: UUID, _ index: Int) -> SwingRecord {
         metrics: [Metric(kind: .tempoRatio, value: 2.75, provenance: .calculated, confidence: 0.9, sources: [.watch]),
                   Metric(kind: .hipTurnBackswing, value: 43.5, provenance: .estimated, confidence: 0.6, sources: [.phone])],
         quality: [StreamQuality(source: .watch, sampleRate: 99.5, completeness: 0.98, largestGap: 0.03, clockUncertainty: 0.004)],
-        confidence: 0.85, isSimulated: true, isPracticeSwing: index == 2)
+        confidence: 0.85, isSimulated: true, isPracticeSwing: index == 2,
+        label: index == 1 ? "7 iron" : nil, path: PathSketch(x: [0, -1, 0.5, 1], y: [0, 1, 0, 1], top: 1, impact: 2))
 }
 
-private func makeSession(swings: Int = 3, start: Double = 1_700_000_000.5, notes: String = "") -> SessionRecord {
+func makeSession(swings: Int = 3, start: Double = 1_700_000_000.5, notes: String = "") -> SessionRecord {
     let id = UUID()
     return SessionRecord(
         id: id, startDate: Date(timeIntervalSince1970: start), endDate: Date(timeIntervalSince1970: start + 600),
@@ -30,12 +31,15 @@ private func makeSession(swings: Int = 3, start: Double = 1_700_000_000.5, notes
         isSimulated: true,
         insights: [CoachingInsight(ruleID: "tempo", severity: .attention, title: "Tempo", explanation: "Why", evidence: "2.7 : 1",
                                    drill: Drill(name: "Count", steps: ["One", "Two"]), metric: .tempoRatio, confidence: 0.7)],
-        notes: notes)
+        notes: notes, removedImpacts: [77.5],
+        events: [DetectionEvent(time: 12.1, source: .watch, kind: .detected, value: 0.85),
+                 DetectionEvent(time: 40, source: .watch, kind: .rejected, reason: "tempoRatio", value: 0.9, limit: 1.2),
+                 DetectionEvent(time: 50, source: nil, kind: .flaggedMissed)])
 }
 
-private func makeBatch(_ session: UUID, _ sequence: Int) -> MotionBatch { makeBatch(session, .watch, sequence) }
+func makeBatch(_ session: UUID, _ sequence: Int) -> MotionBatch { makeBatch(session, .watch, sequence) }
 
-private func makeBatch(_ session: UUID, _ source: SensorSource, _ sequence: Int, count: Int = 10) -> MotionBatch {
+func makeBatch(_ session: UUID, _ source: SensorSource, _ sequence: Int, count: Int = 10) -> MotionBatch {
     MotionBatch(sessionID: session, source: source, sequence: sequence, samples: (0..<count).map {
         MotionSample(timestamp: 100 + Double(sequence * count + $0) / 100, attitude: .identity,
                      rotationRate: [Double(sequence), 0, 0], userAcceleration: [0.5, 0, 0], gravity: [0, 0, -1])
