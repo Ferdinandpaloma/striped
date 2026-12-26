@@ -37,7 +37,7 @@ func makeSession(swings: Int = 3, start: Double = 1_700_000_000.5, notes: String
                  DetectionEvent(time: 50, source: nil, kind: .flaggedMissed)])
 }
 
-func makeBatch(_ session: UUID, _ sequence: Int) -> MotionBatch { makeBatch(session, .watch, sequence) }
+func makeBatch(_ session: UUID, _ sequence: Int, count: Int = 10) -> MotionBatch { makeBatch(session, .watch, sequence, count: count) }
 
 func makeBatch(_ session: UUID, _ source: SensorSource, _ sequence: Int, count: Int = 10) -> MotionBatch {
     MotionBatch(sessionID: session, source: source, sequence: sequence, samples: (0..<count).map {
@@ -323,7 +323,7 @@ func makeBatch(_ session: UUID, _ source: SensorSource, _ sequence: Int, count: 
         #expect(rows.count == 4 && rows.allSatisfy { $0.count == rows[0].count })
         let first = Dictionary(uniqueKeysWithValues: zip(rows[0], rows[1]))
         #expect(first["session_id"] == a.id.uuidString && first["session_notes"] == notes)
-        #expect(first["tempoRatio (backswing:downswing)"] == "2.75" && first["tempoRatio_provenance"] == "calculated")
+        #expect(first["label"] == "7 iron" && first["tempoRatio (ratio to 1)"] == "2.75" && first["tempoRatio_provenance"] == "calculated")
         #expect(first["hipTurnBackswing (deg)"] == "43.5" && first["hipTurnBackswing_provenance"] == "estimated")
         #expect(first["headYawRange (deg)"] == "" && first["simulated"] == "true")
         #expect(rows[3][0] == b.id.uuidString)
@@ -331,8 +331,13 @@ func makeBatch(_ session: UUID, _ source: SensorSource, _ sequence: Int, count: 
 
     @Test func jsonRoundTripsAndRawIsIncluded() async throws {
         struct Envelope: Decodable {
-            struct Raw: Decodable { var sessionID: UUID; var source: SensorSource; var samples: [[Double]] }
+            struct Raw: Decodable { var sessionID: UUID; var source: SensorSource; var samples: [[Double]]; var wallClockOffset_s: Double? }
+            struct Detection: Decodable { var detectionSensitivity: Double; var detectorTuning: [String: DetectorTuning] }
             var formatVersion: Int
+            var device: String
+            var system: String
+            var detectionSettings: Detection
+            var calibrations: [SensorCalibration]
             var sessions: [SessionRecord]
             var rawFields: [String]?
             var raw: [Raw]?
@@ -340,16 +345,47 @@ func makeBatch(_ session: UUID, _ source: SensorSource, _ sequence: Int, count: 
         let store = try SwingStore(inMemory: true), session = makeSession()
         try await store.save(session)
         for source in [SensorSource.watch, .phone] {
-            for i in 0..<3 { try await store.appendRaw(makeBatch(session.id, source, i, count: 1500)) }
+            for i in [1, 0, 2, 0] { // one late, one repeated
+                var batch = makeBatch(session.id, source, i, count: 1500)
+                if source == .watch { batch.wallClockOffset = 1_700_000_000.25 }
+                try await store.appendRaw(batch)
+            }
         }
+        var settings = UserSettings()
+        settings.detectionSensitivity = 0.75
+        settings.detectorTuning["full"] = DetectorTuning()
+        settings.detectorTuning["full"]?.minimumPeakRatio = 1.5
+        try await store.saveSettings(settings)
+        let calibration = SensorCalibration(source: .phone, date: Date(timeIntervalSince1970: 5), addressAttitude: .identity,
+                                            deviceToBody: .identity, gyroBias: [0.1, 0, 0], stillness: 0.02, quality: 0.9)
+        try await store.saveCalibration(calibration)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let plain = try decoder.decode(Envelope.self, from: Data(contentsOf: await store.export(sessionIDs: [session.id], format: .json)))
-        #expect(plain.formatVersion == 1 && plain.raw == nil && plain.sessions[0].swings.map(\.metrics) == session.swings.map(\.metrics))
+        #expect(plain.formatVersion == 2 && plain.raw == nil && plain.sessions[0].swings.map(\.metrics) == session.swings.map(\.metrics))
+        #expect(plain.sessions[0].events == session.events && plain.calibrations == [calibration])
+        #expect(plain.detectionSettings.detectionSensitivity == 0.75 && plain.detectionSettings.detectorTuning == settings.detectorTuning)
+        #expect(!plain.device.isEmpty && plain.system.contains("."))
         let full = try decoder.decode(Envelope.self, from: Data(contentsOf: await store.export(sessionIDs: [session.id], format: .jsonWithRaw)))
         #expect(full.raw?.map(\.source) == [.watch, .phone])
         #expect(full.raw?.allSatisfy { $0.samples.count == 4500 && $0.samples[0].count == full.rawFields?.count } == true)
-        #expect(full.raw?[0].samples[0][0] == 100)
+        #expect(full.raw?[0].samples.map { $0[0] } == (0..<3).flatMap { makeBatch(session.id, .watch, $0, count: 1500).samples.map(\.timestamp) })
+        #expect(full.raw?.map(\.wallClockOffset_s) == [1_700_000_000.25, nil])
         await #expect(throws: SwingError.self) { try await store.export(sessionIDs: [UUID()], format: .csv) }
+    }
+
+    @Test func rawCSVHasOneRowPerSample() async throws {
+        let store = try SwingStore(inMemory: true), a = makeSession(start: 1_600_000_000), b = makeSession(), silent = makeSession()
+        for session in [a, b, silent] { try await store.save(session) }
+        for i in [1, 0, 2, 1] { try await store.appendRaw(makeBatch(a.id, .phone, i, count: 4_000)) }
+        try await store.appendRaw(makeBatch(b.id, 0))
+        let url = try await store.export(sessionIDs: [b.id, a.id, silent.id], format: .rawCSV)
+        let rows = parse(try String(contentsOf: url, encoding: .utf8))
+        #expect(rows.count == 1 + 12_000 + 10 && rows.allSatisfy { $0.count == 18 })
+        #expect(rows[0].prefix(6) == ["session_id", "session_start", "session_simulated", "source", "timestamp_s", "qw"])
+        #expect(rows[1..<12_001].allSatisfy { $0[0] == a.id.uuidString && $0[3] == "phone" })
+        #expect(rows[1..<12_001].map { Double($0[4]) } == (0..<3).flatMap { makeBatch(a.id, $0, count: 4_000).samples.map(\.timestamp) })
+        #expect(rows[12_001][0] == b.id.uuidString && rows[12_001].suffix(9) == ["0.0", "0.0", "0.0", "0.5", "0.0", "0.0", "0.0", "0.0", "-1.0"])
+        await #expect(throws: SwingError.self) { try await store.export(sessionIDs: [silent.id], format: .rawCSV) }
     }
 }

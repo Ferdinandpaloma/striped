@@ -8,20 +8,6 @@ actor SessionDatabase {
     /// This actor is the only writer.
     private var cache: [UUID: SessionRecord]?
 
-    private static let encoder: JSONEncoder = {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys // stable bytes, so unchanged values are not rewritten
-        // One value that is not a number must not keep a whole session from being saved.
-        encoder.nonConformingFloatEncodingStrategy = .convertToString(positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
-        return encoder
-    }()
-
-    private static let decoder: JSONDecoder = {
-        let decoder = JSONDecoder()
-        decoder.nonConformingFloatDecodingStrategy = .convertFromString(positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
-        return decoder
-    }()
-
     static func makeContainer(url: URL?) throws -> ModelContainer {
         let schema = Schema(versionedSchema: CurrentStoreSchema.self)
         let configuration = if let url {
@@ -45,6 +31,22 @@ actor SessionDatabase {
 
     func session(id: UUID) throws -> SessionRecord? { try cache?[id] ?? stored(id).map(Self.record) }
 
+    /// Newest first.
+    func sessionIDs() throws -> [UUID] {
+        try modelContext.fetch(FetchDescriptor<StoredSession>(sortBy: [SortDescriptor(\.startDate, order: .reverse)])).map(\.id)
+    }
+
+    func contains(_ id: UUID) throws -> Bool {
+        try modelContext.fetchCount(FetchDescriptor<StoredSession>(predicate: #Predicate { $0.id == id })) > 0
+    }
+
+    /// Returns false, changing nothing, when the session exists.
+    func insert(_ record: SessionRecord) throws -> Bool {
+        guard try !contains(record.id) else { return false }
+        try save(record)
+        return true
+    }
+
     func save(_ record: SessionRecord) throws {
         do {
             let model = try stored(record.id) ?? {
@@ -56,12 +58,12 @@ actor SessionDatabase {
             Self.set(model, \.endDate, record.endDate)
             Self.set(model, \.activeDuration, record.activeDuration)
             Self.set(model, \.club, record.club.rawValue)
-            Self.set(model, \.sources, try Self.encoder.encode(record.sources))
+            Self.set(model, \.sources, try StoreJSON.encoder.encode(record.sources))
             Self.set(model, \.isSimulated, record.isSimulated)
-            Self.set(model, \.insights, try Self.encoder.encode(record.insights))
+            Self.set(model, \.insights, try StoreJSON.encoder.encode(record.insights))
             Self.set(model, \.notes, record.notes)
             Self.set(model, \.removedImpacts, record.removedImpacts)
-            Self.set(model, \.events, try record.events.map(Self.encoder.encode))
+            Self.set(model, \.events, try record.events.map(StoreJSON.encoder.encode))
 
             var remaining = Dictionary(model.swings.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             for swing in record.swings {
@@ -74,14 +76,14 @@ actor SessionDatabase {
                 Self.set(row, \.index, swing.index)
                 Self.set(row, \.date, swing.date)
                 Self.set(row, \.club, swing.club.rawValue)
-                Self.set(row, \.timeline, try Self.encoder.encode(swing.timeline))
-                Self.set(row, \.metrics, try Self.encoder.encode(swing.metrics))
-                Self.set(row, \.quality, try Self.encoder.encode(swing.quality))
+                Self.set(row, \.timeline, try StoreJSON.encoder.encode(swing.timeline))
+                Self.set(row, \.metrics, try StoreJSON.encoder.encode(swing.metrics))
+                Self.set(row, \.quality, try StoreJSON.encoder.encode(swing.quality))
                 Self.set(row, \.confidence, swing.confidence)
                 Self.set(row, \.isSimulated, swing.isSimulated)
                 Self.set(row, \.isPracticeSwing, swing.isPracticeSwing)
                 Self.set(row, \.label, swing.label)
-                Self.set(row, \.path, try swing.path.map(Self.encoder.encode))
+                Self.set(row, \.path, try swing.path.map(StoreJSON.encoder.encode))
             }
             for removed in remaining.values {
                 model.swings.removeAll { $0.id == removed.id }
@@ -118,12 +120,12 @@ actor SessionDatabase {
     }
 
     private static func list<T: Decodable>(_ data: Data) -> [T] {
-        (try? decoder.decode(LossyArray<T>.self, from: data).elements) ?? []
+        (try? StoreJSON.decoder.decode(LossyArray<T>.self, from: data).elements) ?? []
     }
 
     /// Built again, because decoding does not check the point count and indices that drawing relies on.
     private static func path(_ data: Data) -> PathSketch? {
-        guard let stored = try? decoder.decode(PathSketch.self, from: data) else { return nil }
+        guard let stored = try? StoreJSON.decoder.decode(PathSketch.self, from: data) else { return nil }
         return PathSketch(x: stored.x, y: stored.y, top: stored.top, impact: stored.impact)
     }
 
@@ -131,7 +133,7 @@ actor SessionDatabase {
         let club = Club(rawValue: model.club) ?? .iron
         let swings = model.swings.compactMap { row -> SwingRecord? in
             // Without its timeline a swing cannot be shown or matched on reanalysis.
-            guard let timeline = try? decoder.decode(SwingTimeline.self, from: row.timeline) else { return nil }
+            guard let timeline = try? StoreJSON.decoder.decode(SwingTimeline.self, from: row.timeline) else { return nil }
             return SwingRecord(id: row.id, sessionID: model.id, index: row.index, date: row.date,
                                club: Club(rawValue: row.club) ?? club, timeline: timeline, metrics: list(row.metrics),
                                quality: list(row.quality), confidence: row.confidence, isSimulated: row.isSimulated,
