@@ -94,6 +94,24 @@ public final class BluetoothIMUSource: MotionSource, @unchecked Sendable {
         }
     }
 
+    public func diagnostics() async -> [DiagnosticItem] {
+        let counters = central.counters(source)
+        return queue.sync {
+            var items: [DiagnosticItem] = [
+                .init("Bluetooth", snapshot.radio.label),
+                .init("Paired sensor", snapshot.remembered[source]?.name ?? "None"),
+            ]
+            guard snapshot.remembered[source] != nil else { return items }
+            items += stream.diagnosticItems
+            items.append(.init("Packets", "\(counters.packets.received)"))
+            items.append(.init("Unreadable packets", "\(counters.packets.malformed)"))
+            items.append(.init("Disconnections", "\(counters.disconnections)"))
+            if counters.attempt > 0 { items.append(.init("Reconnect attempts", "\(counters.attempt)")) }
+            items.append(.init("Last error", counters.lastError ?? "None"))
+            return items
+        }
+    }
+
     /// Known without creating a central manager, which would prompt.
     private static var hasBluetooth: Bool {
         #if targetEnvironment(simulator)

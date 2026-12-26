@@ -14,6 +14,7 @@ struct WatchStreamProcessor: Sendable {
     static let clockWait: TimeInterval = 2
 
     private(set) var link: WatchLinkRecord
+    private let reordering: BatchReorderer.Configuration
     private var reorderer: BatchReorderer
     private var mapper = MonotonicClockMapper()
     private var waitingForClock: [MotionBatch] = []
@@ -24,6 +25,7 @@ struct WatchStreamProcessor: Sendable {
 
     init(link: WatchLinkRecord, reordering: BatchReorderer.Configuration = .init()) {
         self.link = link
+        self.reordering = reordering
         reorderer = BatchReorderer(configuration: reordering)
     }
 
@@ -32,6 +34,24 @@ struct WatchStreamProcessor: Sendable {
     mutating func updateClock(_ clock: ClockSynchronizer, now: TimeInterval) -> Output {
         link.clock = clock
         return emit([], now: now)
+    }
+
+    /// The clocks moved apart: the iPhone or the watch slept, or a clock was set. Waits for a new exchange.
+    mutating func clockStepped(phoneWallOffset: TimeInterval) {
+        link.clock.reset()
+        link.phoneWallOffset = phoneWallOffset
+        firstWait = nil
+    }
+
+    /// Another watch continues the session: nothing about the old one's clock or numbering applies.
+    mutating func watchChanged(phoneWallOffset: TimeInterval, now: TimeInterval) -> Output {
+        let output = flush(now: now)
+        clockStepped(phoneWallOffset: phoneWallOffset)
+        link.coverage = TimeCoverage()
+        reorderer = BatchReorderer(configuration: reordering)
+        mapper.deviceClockRestarted()
+        observedRate = nil
+        return output
     }
 
     mutating func receive(_ batch: MotionBatch, now: TimeInterval) -> Output {
@@ -76,6 +96,8 @@ struct WatchStreamProcessor: Sendable {
             output.live.append(mapped)
         }
         waitingForClock = []
+        // Honest about a correction that is still being blended in.
+        clockOffset.uncertainty += mapper.error(from: clockOffset.offset)
         return output
     }
 }
@@ -89,10 +111,18 @@ struct WatchLinkRecord: Codable, Sendable, Hashable {
     var coverage = TimeCoverage()
     var discardsLateData: Bool { config.isCalibration }
 
-    /// The tighter of measured synchronization and wall-clock alignment.
+    /// Wall clocks on network time never disagree with an exchange by this much.
+    private static let clockRestart: TimeInterval = 1
+    /// Exchanges this close to the data are trusted over the wall clock.
+    private static let recentExchange: TimeInterval = 120
+
+    /// The tighter of measured synchronization and wall-clock alignment. Exchanges from before the watch slept or
+    /// restarted look precise but are wrong, which only the wall clock can show.
     func offset(at time: TimeInterval, wallClockOffset: TimeInterval?, arrival: TimeInterval? = nil) -> ClockOffset {
         let measured = clock.offset(at: time)
         let wall = wallClockOffset.map { ClockSynchronizer.wallClockFallback(deviceWallOffset: $0, phoneWallOffset: phoneWallOffset) }
+        if let measured, let wall, abs(measured.offset - wall.offset) > Self.clockRestart,
+           clock.distance(to: time) > Self.recentExchange { return wall }
         if let best = [measured, wall].compactMap({ $0 }).min(by: { $0.uncertainty < $1.uncertainty }) { return best }
         // Neither exists: assume the data just arrived.
         return ClockOffset(offset: (arrival ?? uptime()) - time, uncertainty: 1)

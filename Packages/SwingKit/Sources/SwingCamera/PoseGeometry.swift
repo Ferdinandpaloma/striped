@@ -31,6 +31,12 @@ public struct PoseMetrics: Codable, Sendable, Hashable {
     public var leftWrist, rightWrist: SIMD2<Double>?
     /// Shoulder line length in torso lengths.
     public var shoulderWidth: Double?
+
+    /// Height of the hands above the hip centre in torso lengths: the middle of both wrists, or the one that is visible.
+    public var handHeight: Double? {
+        let heights = [leftWrist, rightWrist].compactMap { $0?.y }
+        return heights.isEmpty ? nil : heights.reduce(0, +) / Double(heights.count)
+    }
 }
 
 public enum PoseGeometry {
@@ -85,20 +91,36 @@ public enum PoseGeometry {
 public struct PoseTake: Codable, Sendable, Hashable {
     public let frames: [PoseFrame]
     public let metrics: [PoseMetrics]
+    private let referenceCount: Int
 
     public init(frames: [PoseFrame], configuration: PoseConfiguration = .init()) {
         self.frames = frames
-        let widths = frames.prefix { $0.timestamp - (frames.first?.timestamp ?? 0) <= configuration.referenceDuration }
-            .compactMap { PoseGeometry.metrics(for: $0, configuration: configuration).shoulderWidth }.sorted()
+        let opening = frames.prefix { $0.timestamp - (frames.first?.timestamp ?? 0) <= configuration.referenceDuration }
+        referenceCount = opening.count
         // Without square-on shoulders at address there is nothing to measure foreshortening against.
-        let median = widths.isEmpty ? nil : widths[widths.count / 2]
-        let reference = median.flatMap { $0 >= configuration.minimumLineLength * 2 ? $0 : nil }
+        let width = Self.median(opening.compactMap { PoseGeometry.metrics(for: $0, configuration: configuration).shoulderWidth })
+        let reference = width.flatMap { $0 >= configuration.minimumLineLength * 2 ? $0 : nil }
         metrics = frames.map {
             PoseGeometry.metrics(for: $0, referenceShoulderWidth: reference, configuration: configuration)
         }
     }
 
     public var duration: TimeInterval { (frames.last?.timestamp ?? 0) - (frames.first?.timestamp ?? 0) }
+
+    private static func median(_ values: [Double]) -> Double? {
+        values.isEmpty ? nil : values.sorted()[values.count / 2]
+    }
+
+    /// Median over the start of the take, when the golfer stands at address.
+    public func startValue(_ value: (PoseMetrics) -> Double?) -> Double? {
+        Self.median(metrics.prefix(referenceCount).compactMap(value))
+    }
+
+    /// Seconds after the start at which the hands are highest in the image. That can be the top or the finish.
+    public var highestHandsTime: TimeInterval? {
+        let best = metrics.filter { $0.handHeight != nil }.max { $0.handHeight! < $1.handHeight! }
+        return best.map { $0.timestamp - metrics[0].timestamp }
+    }
 
     /// Index of the frame closest to `time` seconds after the start.
     public func index(at time: TimeInterval) -> Int? {

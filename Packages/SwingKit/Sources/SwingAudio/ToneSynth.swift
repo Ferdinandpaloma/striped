@@ -21,10 +21,17 @@ enum ToneSynth {
     ]
     static let chimeDuration = 0.55
 
+    /// A struck wooden block: one main note with two short, unrelated overtones.
+    static func woodBlock(_ frequency: Double) -> [Partial] {
+        [Partial(frequency: frequency, amplitude: 0.55, decay: 0.022),
+         Partial(frequency: frequency * 2.57, amplitude: 0.22, decay: 0.009),
+         Partial(frequency: frequency * 4.93, amplitude: 0.12, decay: 0.003)]
+    }
+
     /// A soft attack and faded tail avoid clicks.
-    static func render(_ partials: [Partial], duration: Double, sampleRate: Double) -> [Float] {
+    static func render(_ partials: [Partial], duration: Double, sampleRate: Double, attack: Double = 0.003) -> [Float] {
         let count = max(0, Int((duration * sampleRate).rounded()))
-        let attack = 0.003, release = 0.01
+        let release = 0.01
         return (0..<count).map { i in
             let t = Double(i) / sampleRate
             var value = 0.0

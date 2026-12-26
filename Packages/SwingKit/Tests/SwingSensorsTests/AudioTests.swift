@@ -103,6 +103,26 @@ import SwingCore
         #expect(audio.allSatisfy { abs($0) <= 1 })
     }
 
+    @Test func puttingTempoKeepsItsRatioInBothSounds() {
+        for sound in MetronomeSound.allCases {
+            var settings = MetronomeSettings()
+            settings.ratio = 2; settings.swingDuration = 0.9; settings.restDuration = 1.5; settings.sound = sound
+            let s = MetronomeSchedule(settings, sampleRate: 44_100)
+            #expect(s.topFrame == 26_460 && s.impactFrame == 39_690 && s.cycleFrames == 105_840)
+            let audio = s.renderCycle()
+            #expect(audio.allSatisfy { abs($0) <= 1 })
+            for beat in [s.takeawayFrame, s.topFrame, s.impactFrame] {
+                if beat > 0 { #expect(audio[(beat - 100)..<beat].allSatisfy { $0 == 0 }) }
+                #expect(audio[beat..<(beat + 220)].contains { abs($0) > 0.2 })
+            }
+        }
+    }
+
+    @Test func fastestTempoDoesNotWrapPastTheCycle() {
+        let s = schedule(ratio: 10, swing: 0.3, rest: 0)
+        #expect(s.renderCycle().count == s.cycleFrames && s.topFrame < s.impactFrame)
+    }
+
     @Test func chimeFileOpensWithTheRightLength() throws {
         let samples = ToneSynth.render(ToneSynth.chime, duration: ToneSynth.chimeDuration, sampleRate: 44_100)
         let player = try AVAudioPlayer(data: ToneSynth.wav(samples, sampleRate: 44_100))
@@ -115,4 +135,32 @@ import SwingCore
         #expect(chime.contains { abs($0) > 0.2 } && chime.allSatisfy { abs($0) < 1 })
         #expect(abs(chime.first!) < 0.01 && abs(chime.last!) < 0.01)
     }
+}
+
+@Suite struct AudioSessionProfileTests {
+    @Test func musicIsLoweredOnlyForFeedbackAlone() {
+        typealias Profile = AudioSessionCoordinator.Profile
+        #expect(Profile([.feedback]) == .duck)
+        #expect(Profile([.metronome]) == .mix && Profile([.feedback, .metronome]) == .mix && Profile([.cue]) == .mix)
+        #expect(Profile([.feedback, .metronome, .listening]) == .record)
+    }
+}
+
+@Suite struct ShotLabelParserTests {
+    @Test(arguments: [
+        ("seven iron", "7 iron", Club.iron), ("7 iron", "7 iron", .iron), ("7-iron", "7 iron", .iron), ("Okay, now an ate iron.", "8 iron", .iron),
+        ("for iron", "4 iron", .iron), ("pitching wedge", "Pitching wedge", .wedge), ("Sand wedge please", "Sand wedge", .wedge),
+        ("wedge", "Wedge", .wedge), ("fifty six degree wedge", "56° wedge", .wedge), ("60° wedge", "60° wedge", .wedge),
+        ("fifty-two degrees", "52° wedge", .wedge), ("60 wedge", "60° wedge", .wedge), ("Driver", "Driver", .driver),
+        ("three wood", "3 wood", .fairwayWood), ("3 would", "3 wood", .fairwayWood), ("fairway wood", "Fairway wood", .fairwayWood),
+        ("four hybrid", "4 hybrid", .hybrid), ("hybrid", "Hybrid", .hybrid), ("putter", "Putter", .putter), ("chip", "Chip", .chip),
+        ("chip shot", "Chip", .chip), ("pitch", "Pitch", .pitch), ("not the seven iron, nine iron", "9 iron", .iron),
+    ]) func understands(text: String, label: String, club: Club) throws {
+        let match = try #require(ShotLabelParser.parse(text))
+        #expect(match.label == label && match.club == club)
+    }
+
+    @Test(arguments: ["", "seven", "iron", "my driver is broken", "I would", "that was wood", "nice shot", "72 iron", "0 iron",
+                      "it is ten degrees", "on the fairway", "tempo two point nine to one", "fifty six"])
+    func ignores(text: String) { #expect(ShotLabelParser.parse(text) == nil) }
 }

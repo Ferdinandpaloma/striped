@@ -4,47 +4,58 @@ import SwingCamera
 
 /// Aspect-fit preview, so the golfer sees exactly the frame that is analyzed.
 struct CameraPreview: UIViewRepresentable {
-    let capture: CameraCapture
+    let model: CameraModel
+    /// Passed separately so that a change updates the view.
+    let position: AVCaptureDevice.Position?
 
     func makeUIView(context: Context) -> PreviewView {
         let view = PreviewView()
-        view.previewLayer.session = capture.session
+        view.model = model
+        view.previewLayer.session = model.capture.session
         view.previewLayer.videoGravity = .resizeAspect
-        if let device = CameraCapture.device { view.trackRotation(of: device, capture: capture) }
         return view
     }
 
-    func updateUIView(_ view: PreviewView, context: Context) {}
+    /// The camera's connection exists only once its position is known.
+    func updateUIView(_ view: PreviewView, context: Context) {
+        if let device = position.flatMap(CameraCapture.device) { view.trackRotation(of: device) }
+    }
 
     final class PreviewView: UIView {
         override static var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
         var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
 
         private var coordinator: AVCaptureDevice.RotationCoordinator?
-        private var observation: NSKeyValueObservation?
-        private weak var capture: CameraCapture?
+        private var observations: [NSKeyValueObservation] = []
+        weak var model: CameraModel?
 
-        func trackRotation(of device: AVCaptureDevice, capture: CameraCapture) {
-            self.capture = capture
+        func trackRotation(of device: AVCaptureDevice) {
+            guard coordinator?.device != device else { return }
             let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: previewLayer)
             self.coordinator = coordinator
-            observation = coordinator.observe(\.videoRotationAngleForHorizonLevelPreview) { @Sendable [weak self] _, _ in
-                Task { @MainActor in self?.applyRotation() }
+            observations = [\AVCaptureDevice.RotationCoordinator.videoRotationAngleForHorizonLevelPreview,
+                            \.videoRotationAngleForHorizonLevelCapture].map { angle in
+                coordinator.observe(angle) { @Sendable [weak self] _, _ in Task { @MainActor in self?.applyRotation() } }
             }
+            // Not now: this runs inside a view update, which must not change the model.
+            Task { applyRotation() }
         }
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            applyRotation()
+            Task { applyRotation() }
         }
 
-        /// Preview and analysis use the same angle, which keeps the skeleton on the picture.
+        /// The analyzed image is upright whichever way the screen is turned.
         private func applyRotation() {
-            guard let angle = coordinator?.videoRotationAngleForHorizonLevelPreview else { return }
+            guard let coordinator, let model else { return }
+            let angle = coordinator.videoRotationAngleForHorizonLevelPreview
+            let upright = coordinator.videoRotationAngleForHorizonLevelCapture
             if let connection = previewLayer.connection, connection.isVideoRotationAngleSupported(angle) {
                 connection.videoRotationAngle = angle
             }
-            capture?.setRotation(angle)
+            model.capture.setRotation(upright)
+            if model.previewRotation != angle - upright { model.previewRotation = angle - upright }
         }
     }
 }

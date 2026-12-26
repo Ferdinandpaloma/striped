@@ -9,10 +9,13 @@ actor ChimePlayer {
     private var player: AVAudioPlayer?
 
     func prepare() {
-        guard player == nil else { return }
+        if player == nil { player = Self.player(ToneSynth.chime, duration: ToneSynth.chimeDuration) }
+    }
+
+    private static func player(_ partials: [ToneSynth.Partial], duration: Double) -> AVAudioPlayer? {
         let rate = 44_100
-        let samples = ToneSynth.render(ToneSynth.chime, duration: ToneSynth.chimeDuration, sampleRate: Double(rate))
-        player = try? AVAudioPlayer(data: ToneSynth.wav(samples, sampleRate: rate))
+        let samples = ToneSynth.render(partials, duration: duration, sampleRate: Double(rate))
+        return try? AVAudioPlayer(data: ToneSynth.wav(samples, sampleRate: rate))
     }
 
     /// False when the chime could not start.
@@ -22,6 +25,12 @@ actor ChimePlayer {
         player.volume = volume
         player.currentTime = 0
         return player.play()
+    }
+
+    /// Plays another short sound instead of the chime.
+    func play(_ partials: [ToneSynth.Partial], duration: Double, volume: Float) -> Bool {
+        player = Self.player(partials, duration: duration)
+        return play(volume: volume)
     }
 
     func stop() { player?.stop() }

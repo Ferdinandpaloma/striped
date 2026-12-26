@@ -8,6 +8,7 @@ struct MetronomeSchedule: Sendable, Equatable {
     static let toneDuration = 0.09
 
     let sampleRate: Double
+    let sound: MetronomeSound
     let topFrame: Int
     let impactFrame: Int
     let cycleFrames: Int
@@ -23,6 +24,7 @@ struct MetronomeSchedule: Sendable, Equatable {
         // The impact tone must end before the next takeaway.
         let rest = clamp(settings.restDuration, Self.toneDuration...30, 2)
         self.sampleRate = sampleRate
+        sound = settings.sound
         topFrame = Int((swing * ratio / (ratio + 1) * sampleRate).rounded())
         impactFrame = Int((swing * sampleRate).rounded())
         cycleFrames = Int(((swing + rest) * sampleRate).rounded())
@@ -55,9 +57,12 @@ struct MetronomeSchedule: Sendable, Equatable {
     func renderCycle() -> [Float] {
         var samples = [Float](repeating: 0, count: cycleFrames)
         for (beat, frequency) in [(Metronome.Beat.takeaway, 660.0), (.top, 880), (.impact, 1320)] {
-            let tone = ToneSynth.render(
+            let tone = switch sound {
+            case .tones: ToneSynth.render(
                 [.init(frequency: frequency, amplitude: 0.6, decay: 0.03), .init(frequency: frequency * 2, amplitude: 0.15, decay: 0.015)],
                 duration: Self.toneDuration, sampleRate: sampleRate)
+            case .wood: ToneSynth.render(ToneSynth.woodBlock(frequency), duration: Self.toneDuration, sampleRate: sampleRate, attack: 0.0005)
+            }
             for (i, value) in tone.enumerated() where frame(of: beat) + i < cycleFrames { samples[frame(of: beat) + i] += value }
         }
         return samples
@@ -76,6 +81,7 @@ public final class Metronome {
     @ObservationIgnored private var token = 0
     @ObservationIgnored private var observer: AudioEventObserver?
     @ObservationIgnored private var playback: Task<Void, Never>?
+    @ObservationIgnored private var isInterrupted = false
     @ObservationIgnored private var request: (settings: MetronomeSettings, volume: Double)?
 
     public init() {
@@ -86,24 +92,27 @@ public final class Metronome {
     public func start(_ settings: MetronomeSettings, volume: Double) {
         request = (settings, volume)
         isRunning = true
+        isInterrupted = false
         restart()
     }
 
     public func stop() {
         request = nil
         isRunning = false
-        halt()
+        let halted = halt()
         Task {
+            await halted.value // the sound ends before the session does
             guard !isRunning else { return }
             await AudioSessionCoordinator.shared.deactivate(.metronome)
         }
     }
 
-    private func halt() {
+    @discardableResult
+    private func halt() -> Task<Void, Never> {
         playback?.cancel()
         playback = nil
-        Task { [loop, token] in await loop.stop(token) }
         lastBeat = nil
+        return Task { [loop, token] in await loop.stop(token) }
     }
 
     private func restart() {
@@ -144,10 +153,16 @@ public final class Metronome {
     private func handle(_ event: AudioEventObserver.Event) {
         guard isRunning else { return }
         switch event {
-        case .interruptionBegan: halt()
+        case .interruptionBegan:
+            isInterrupted = true
+            halt()
         // Without the system's go-ahead the golfer has moved on to other audio.
-        case .interruptionEnded(let shouldResume): if shouldResume { restart() } else { stop() }
-        case .outputChanged, .servicesReset: restart()
+        case .interruptionEnded(let shouldResume):
+            isInterrupted = false
+            if shouldResume { restart() } else { stop() }
+        // Without headphones the clicks would suddenly come from the speaker.
+        case .outputLost: stop()
+        case .outputAdded, .servicesReset: if !isInterrupted { restart() }
         }
     }
 }

@@ -22,6 +22,8 @@ struct WatchSessionCoordinator: Sendable {
     /// Club from the newest status of the desired session; nil until one names it.
     private var watchClub: Club?
     private var pendingStop: UUID?
+    /// A session the watch was still running when a new one started here. The new one replaces it.
+    private var superseded: UUID?
     private var lastSend: TimeInterval?
     private var attempts = 0
     private let backoff = ReconnectionMachine(configuration: {
@@ -36,7 +38,8 @@ struct WatchSessionCoordinator: Sendable {
         desired = Desired(config: config, phase: .recording)
         pendingStop = nil
         watchClub = nil
-        isConfirmed = watch?.sessionID == config.sessionID
+        isConfirmed = watch?.sessionID == config.sessionID && watch?.phase != .idle
+        superseded = watch?.sessionID == config.sessionID ? nil : watch?.sessionID
         return isConfirmed ? [] : send([.start(config)], now: now)
     }
 
@@ -58,7 +61,8 @@ struct WatchSessionCoordinator: Sendable {
         guard let id = desired?.config.sessionID else { return [] }
         desired = nil
         isConfirmed = false
-        guard watch == nil || (watch?.sessionID == id && watch?.phase != .idle) else { return [] }
+        // Also when the watch last showed another session: it may be about to join this one.
+        guard watch != Observed(sessionID: id, phase: .idle) else { return [] }
         pendingStop = id
         return send([.stop(id)], now: now)
     }
@@ -76,7 +80,7 @@ struct WatchSessionCoordinator: Sendable {
         let id = desired.config.sessionID
         guard let watch, watch.sessionID == id else {
             // The golfer started a different session on the wrist: leave it alone.
-            if let watch, watch.phase != .idle { return [] }
+            if let watch, watch.phase != .idle, watch.sessionID != superseded { return [] }
             attempts += 1; lastSend = now
             return [.start(desired.config)]
         }
@@ -93,6 +97,22 @@ struct WatchSessionCoordinator: Sendable {
         attempts = 1; lastSend = now
         return messages
     }
+
+    /// The golfer switched to another watch, which knows nothing about this session.
+    mutating func watchChanged() {
+        watch = nil
+        watchClub = nil
+        isConfirmed = false
+        pendingStop = nil
+        superseded = nil
+        lastSend = nil
+    }
+
+    /// Something still has to be confirmed by the watch.
+    var hasPendingCommand: Bool { pendingStop != nil }
+
+    /// The watch is running a session this iPhone does not have.
+    var isWatchRecordingAlone: Bool { desired == nil && pendingStop == nil && watch.map { $0.phase != .idle } ?? false }
 
     // MARK: From the watch
 

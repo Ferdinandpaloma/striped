@@ -16,6 +16,8 @@ final class Ticker: @unchecked Sendable {
         next.resume()
     }
 
+    var isRunning: Bool { lock.withLock { timer != nil } }
+
     func stop() {
         let old = lock.withLock { let old = timer; timer = nil; return old }
         old?.cancel()

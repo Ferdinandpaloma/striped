@@ -27,6 +27,11 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
         /// Longest wait for the watch to deliver its last batches when a session pauses or stops. Watches with
         /// batched motion only receive it about once per second.
         static let finalBatchWait: TimeInterval = 3
+        /// Opening the watch app fails while the watch is locked, busy or out of range, so try a few times.
+        static let wakeInterval: TimeInterval = 20
+        static let wakeAttempts = 4
+        /// Data for a finished session is imported at least this often while more keeps arriving.
+        static let longestDrainWait: TimeInterval = 30
     }
 
     private struct Adoption {
@@ -56,6 +61,18 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
     private var lastPing: TimeInterval = 0
     private var lastSave: TimeInterval = 0
     private var drainAt: TimeInterval?
+    private var drainWanted: TimeInterval?
+    /// From any status since launch. The inner nil means the watch app is too old to say.
+    private var watchVersion: String??
+    private var lastOffset: ClockOffset?
+    private var wakes = (count: 0, last: 0.0)
+    private var isSwitchingWatch = false
+    private var roundTrips = (sent: 0, answered: 0, latest: nil as TimeInterval?)
+    private var refusedBatches = 0
+    private var lastMessage: TimeInterval?
+    private var lastError: String?
+
+    private static let phoneVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
 
     public override convenience init() { self.init(store: WatchLinkStore()) }
 
@@ -91,10 +108,10 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
         guard session.isWatchAppInstalled else {
             throw SwingError.connectivity("Swingwright is not installed on your Apple Watch. Install it from the Watch app.")
         }
-        let watchStartedIt = queue.sync { begin(config) }
-        guard !watchStartedIt, WorkoutAccess.isAuthorized else { return }
-        // Failure is expected when the watch is off or out of range.
-        Task { try? await WorkoutAccess.store.startWatchApp(toHandle: WorkoutAccess.golfConfiguration) }
+        queue.sync {
+            wakes = (0, 0)
+            if !begin(config) { wakeWatch() }
+        }
     }
 
     public func pause() async {
@@ -111,6 +128,40 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
             guard processor != nil else { return }
             let output = processor!.flush(now: uptime())
             emit(output, config: processor!.link.config)
+        }
+    }
+
+    public func diagnostics() async -> [DiagnosticItem] {
+        queue.sync {
+            guard let session else { return [.init("Supported", "No")] }
+            let now = uptime()
+            var items: [DiagnosticItem] = [
+                .init("Connection", session.activationState == .activated ? "Active" : "Not active"),
+                .yesNo("Paired", session.isPaired),
+                .yesNo("App installed on watch", session.isWatchAppInstalled),
+                .yesNo("Reachable", session.isReachable),
+                .yesNo("Can open the watch app", WorkoutAccess.isAuthorized),
+                .init("Watch app version", watchVersion.map { $0 ?? "Older than this app" } ?? "Not reported yet"),
+                .init("Watch phase", (watchStatus?.phase ?? coordinator.watch?.phase)?.rawValue.capitalized ?? "Unknown"),
+                .yesNo("Joined this session", coordinator.isConfirmed),
+            ]
+            if let status = watchStatus {
+                items.append(.init("Batches waiting on watch", "\(status.pendingBatches)"))
+                if status.sampleRate > 0 { items.append(.init("Rate on watch", String(format: "%.0f Hz", status.sampleRate))) }
+            }
+            items.append(.init("Clock exchanges", "\(roundTrips.answered) of \(roundTrips.sent)"))
+            if let latest = roundTrips.latest { items.append(.milliseconds("Latest round trip", latest)) }
+            if let offset = processor?.clockOffset ?? lastOffset {
+                items.append(.init("Clock offset", String(format: "%.3f s", offset.offset)))
+                items.append(.milliseconds("Clock uncertainty", offset.uncertainty))
+            }
+            items.append(.ago("Last motion", processor?.lastArrival, now: now))
+            items.append(.ago("Last message", lastMessage, now: now))
+            if refusedBatches > 0 { items.append(.init("Batches sent back", "\(refusedBatches)")) }
+            let waiting = store.waitingFiles
+            if waiting > 0 { items.append(.init("Recordings to import", "\(waiting)")) }
+            items.append(.init("Last error", lastError ?? "None"))
+            return items
         }
     }
 
@@ -143,7 +194,7 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
     }
 
     public func clockOffset() async -> ClockOffset {
-        queue.sync { processor?.clockOffset ?? clock.offset(at: uptime() - (clock.points.last?.offset ?? 0)) ?? .zero }
+        queue.sync { processor?.clockOffset ?? lastOffset ?? ClockOffset(offset: 0, uncertainty: 1) }
     }
 
     // MARK: RemoteSessionProviding
@@ -169,6 +220,9 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
     private func begin(_ config: WatchSessionConfig) -> Bool {
         let now = uptime()
         checkClock()
+        // The watch may have slept since the last session, which moves its clock. Exchanges made while waiting for
+        // this session to be adopted are fresh.
+        if adoption?.config.sessionID != config.sessionID { clock.reset() }
         processor = WatchStreamProcessor(link: WatchLinkRecord(config: config, clock: clock, phoneWallOffset: wallClockOffset()))
         lastSave = now
         watchStatus = nil
@@ -198,6 +252,7 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
         guard var ending = processor else { return }
         let now = uptime()
         emit(ending.flush(now: now), config: ending.link.config)
+        lastOffset = ending.clockOffset
         let record = ending.link
         records[record.config.sessionID] = record
         store.save(records)
@@ -230,9 +285,13 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
         if session?.isReachable == true {
             deliver(coordinator.reconcile(now: now))
             if processor != nil || adoption != nil { pingIfDue(now) }
+        } else if processor != nil, !coordinator.isConfirmed, coordinator.desired?.phase == .recording,
+                  wakes.count < Limits.wakeAttempts, now - wakes.last > Limits.wakeInterval {
+            wakeWatch()
         }
-        if let due = drainAt, now >= due {
+        if let due = drainAt, now >= due || now - (drainWanted ?? now) > Limits.longestDrainWait {
             drainAt = nil
+            drainWanted = nil
             drainInbox()
         }
         updateStatus()
@@ -246,6 +305,30 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
         clockWallOffset = current
         clock.reset()
         burstRemaining = Limits.pingBurst
+        processor?.clockStepped(phoneWallOffset: current)
+    }
+
+    private func scheduleDrain(_ now: TimeInterval) {
+        drainAt = now + Limits.drainDelay
+        drainWanted = drainWanted ?? now
+        if !ticker.isRunning { startTicking() }
+    }
+
+    /// Opens the watch app through HealthKit. Does nothing without workout access.
+    private func wakeWatch() {
+        guard WorkoutAccess.isAuthorized else { return }
+        wakes = (wakes.count + 1, uptime())
+        Task {
+            do { try await WorkoutAccess.store.startWatchApp(toHandle: WorkoutAccess.golfConfiguration) } catch {
+                note("Opening the watch app", error)
+            }
+        }
+    }
+
+    /// From any thread.
+    private func note(_ action: String, _ error: any Error) {
+        let text = "\(action): \(error.localizedDescription)"
+        queue.async { [self] in lastError = text }
     }
 
     private func pingIfDue(_ now: TimeInterval) {
@@ -253,6 +336,7 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
         burstRemaining = max(0, burstRemaining - 1)
         lastPing = now
         pingID &+= 1
+        roundTrips.sent += 1
         deliver([.clockPing(id: pingID, phoneTime: uptime())])
     }
 
@@ -275,26 +359,38 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
         if let record = records[id] {
             // A straggler from a session that already stopped.
             guard !record.discardsLateData else { return true }
-            guard (try? store.enqueue([batch], config: record.config)) != nil else { return false }
-            drainAt = now + Limits.drainDelay
-            startTicking()
+            do { try store.enqueue([batch], config: record.config) } catch {
+                note("Saving watch data", error)
+                return false
+            }
+            scheduleDrain(now)
             return true
         }
+        refusedBatches += 1
         return false
     }
 
     private func receive(_ message: LinkMessage, at arrival: TimeInterval) {
         if case .clockPong(_, let phoneTime, let watchTime) = message {
-            guard clock.addRoundTrip(sent: phoneTime, received: arrival, deviceTime: watchTime), processor != nil else { return }
+            guard clock.addRoundTrip(sent: phoneTime, received: arrival, deviceTime: watchTime) else { return }
+            roundTrips.answered += 1
+            roundTrips.latest = arrival - phoneTime
+            guard processor != nil else { return }
             let output = processor!.updateClock(clock, now: arrival)
             emit(output, config: processor!.link.config)
             return
         }
-        if case .status(let status) = message { watchStatus = status }
+        if case .status(let status) = message {
+            watchStatus = status
+            watchVersion = .some(status.appVersion)
+        }
         guard let event = coordinator.receive(message) else { return updateStatus() }
         switch event {
         case .start(let config):
+            // The watch repeated itself; the controller already has this one.
+            if adoption?.config.sessionID == config.sessionID { return updateStatus() }
             if let held = adoption { keep(held) }
+            clock.reset()
             adoption = Adoption(config: config, since: arrival)
             burstRemaining = Limits.pingBurst
             lastSave = arrival
@@ -318,8 +414,8 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
         if records[held.config.sessionID] == nil {
             records[held.config.sessionID] = WatchLinkRecord(config: held.config, clock: clock, phoneWallOffset: wallClockOffset())
         }
-        try? store.enqueue(held.batches, config: held.config)
-        drainAt = uptime() + Limits.drainDelay
+        do { try store.enqueue(held.batches, config: held.config) } catch { note("Saving watch data", error) }
+        scheduleDrain(uptime())
     }
 
     private func drainInbox() {
@@ -349,7 +445,7 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
         guard let session, session.activationState == .activated, session.isReachable else { return }
         for message in messages {
             guard let data = try? LinkEnvelope.message(message).encode() else { continue }
-            session.sendMessageData(data, replyHandler: nil, errorHandler: { _ in })
+            session.sendMessageData(data, replyHandler: nil, errorHandler: { [weak self] in self?.note("Sending to the watch", $0) })
         }
     }
 
@@ -357,7 +453,7 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
         guard let session, session.activationState == .activated else { return }
         var context: [String: Any] = ["phase": (coordinator.desired?.phase ?? .idle).rawValue]
         if let config = coordinator.desired?.config, let data = try? JSONEncoder().encode(config) { context["config"] = data }
-        try? session.updateApplicationContext(context)
+        do { try session.updateApplicationContext(context) } catch { note("Sharing settings with the watch", error) }
     }
 
     private func activated() async -> Bool {
@@ -374,7 +470,9 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
             isInstalled: session.isWatchAppInstalled, isReachable: session.isReachable,
             canWake: WorkoutAccess.isAuthorized, phase: processor == nil ? nil : coordinator.desired?.phase,
             hasJoined: coordinator.isConfirmed,
-            isReceiving: processor?.lastArrival.map { now - $0 < Limits.silence } ?? false)
+            isReceiving: processor?.lastArrival.map { now - $0 < Limits.silence } ?? false,
+            watchApp: watchVersion.map { .init(watch: $0, phone: Self.phoneVersion) },
+            isRecordingAlone: adoption == nil && coordinator.isWatchRecordingAlone)
         var status = DeviceStatus(source: .watch, state: conditions.state, name: "Apple Watch",
                                   batteryLevel: watchStatus?.batteryLevel, detail: conditions.detail)
         if status.state == .streaming { status.sampleRate = processor?.observedRate?.rounded() }
@@ -384,7 +482,13 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
     // MARK: WCSessionDelegate
 
     public func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: (any Error)?) {
+        if let error { note("Connecting to the watch", error) }
         queue.async { [self] in
+            if isSwitchingWatch, activationState == .activated {
+                isSwitchingWatch = false
+                wakes = (0, 0)
+                if session.isReachable { deliver(coordinator.reconcile(now: uptime(), force: true)) }
+            }
             // A context left over from a session the app did not finish must not restart the watch.
             publishContext()
             updateStatus()
@@ -395,7 +499,18 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
 
     /// The golfer switched to another watch.
     public func sessionDidDeactivate(_ session: WCSession) {
-        queue.async { [self] in clock.reset(); updateStatus() }
+        queue.async { [self] in
+            isSwitchingWatch = true
+            clock.reset()
+            watchStatus = nil
+            watchVersion = nil
+            coordinator.watchChanged()
+            if let config = processor?.link.config {
+                let output = processor!.watchChanged(phoneWallOffset: wallClockOffset(), now: uptime())
+                emit(output, config: config)
+            }
+            updateStatus()
+        }
         session.activate()
     }
 
@@ -406,6 +521,8 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
             if session.isReachable {
                 deliver(coordinator.reconcile(now: uptime(), force: true))
                 burstRemaining = Limits.pingBurst
+                // A stop that could not be sent before is repeated until the watch confirms it.
+                if coordinator.hasPendingCommand, !ticker.isRunning { lastSave = uptime(); startTicking() }
             }
             updateStatus()
         }
@@ -421,20 +538,32 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
         let arrival = uptime()
         switch try? LinkEnvelope.decode(data) {
         case .message(let message):
-            queue.sync { receive(message, at: arrival) }
+            queue.sync {
+                lastMessage = arrival
+                checkClock()
+                receive(message, at: arrival)
+            }
             return true
         case .batch(let batch):
-            return queue.sync { receive(batch, now: arrival) }
+            return queue.sync {
+                lastMessage = arrival
+                checkClock()
+                return receive(batch, now: arrival)
+            }
         case nil:
+            queue.async { [self] in lastError = "The watch sent something this version cannot read." }
             return false
         }
     }
 
     public func session(_ session: WCSession, didReceive file: WCSessionFile) {
         guard let data = file.metadata?["config"] as? Data,
-              let config = try? JSONDecoder().decode(WatchSessionConfig.self, from: data) else { return }
+              let config = try? JSONDecoder().decode(WatchSessionConfig.self, from: data) else {
+            queue.async { [self] in lastError = "A recording from the watch had no session details." }
+            return
+        }
         // The system deletes the file when this method returns.
-        try? store.receive(file: file.fileURL, config: config)
+        do { try store.receive(file: file.fileURL, config: config) } catch { note("Saving a watch recording", error) }
         queue.async { [self] in drainInbox() }
     }
 }
