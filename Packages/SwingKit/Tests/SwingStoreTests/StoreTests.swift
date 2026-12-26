@@ -187,6 +187,13 @@ func makeBatch(_ session: UUID, _ source: SensorSource, _ sequence: Int, count: 
         s.audio.volume = 0.3
         s.audio.spokenMetrics = [.hipTurnBackswing, .tempoRatio]
         s.metronome.ratio = 2.5
+        s.metronome.sound = .wood
+        s.audio.spokenLabelsEnabled = true
+        s.goal = PracticeGoal(kind: .quietHead, startDate: Date(timeIntervalSinceReferenceDate: 700_000_000))
+        var tuning = DetectorTuning()
+        tuning.peakRateScale = 0.8
+        tuning.minimumPlanarity = 0.4
+        s.detectorTuning = ["full": tuning, "putt": tuning]
         s.targets[.putter] = SwingTargets(tempoRatio: 2.2, tempoTolerance: 0.1, backswingDuration: 0.65)
         return s
     }
@@ -224,6 +231,52 @@ func makeBatch(_ session: UUID, _ source: SensorSource, _ sequence: Int, count: 
         var expected = custom()
         expected.handedness = .right
         #expect(SettingsFile.decode(data) == expected)
+    }
+
+    /// As version 0.1.0 wrote it, before goals, tuning, sounds and spoken labels existed.
+    @Test func fileFromTheFirstVersionGetsDefaultsForNewFields() throws {
+        let data = try edited { object in
+            object["goal"] = nil
+            object["detectorTuning"] = nil
+            for (group, key) in [("audio", "spokenLabelsEnabled"), ("metronome", "sound")] {
+                var fields = object[group] as! [String: Any]
+                fields[key] = nil
+                object[group] = fields
+            }
+        }
+        var expected = custom()
+        expected.goal = nil
+        expected.detectorTuning = [:]
+        expected.audio.spokenLabelsEnabled = false
+        expected.metronome.sound = .tones
+        #expect(SettingsFile.decode(data) == expected)
+    }
+
+    @Test func damagedNewFieldsCostOnlyThemselves() throws {
+        let data = try edited { object in
+            object["goal"] = ["kind": "flyingCarpet", "startDate": 1]
+            var metronome = object["metronome"] as! [String: Any]
+            metronome["sound"] = 7
+            object["metronome"] = metronome
+            var tuning = object["detectorTuning"] as! [String: Any]
+            var full = tuning["full"] as! [String: Any]
+            full["minimumPlanarity"] = "wide"
+            tuning["full"] = full
+            tuning["putt"] = 3
+            object["detectorTuning"] = tuning
+            var audio = object["audio"] as! [String: Any]
+            audio["spokenMetrics"] = ["hipTurnBackswing", "carryDistance", "tempoRatio"]
+            object["audio"] = audio
+        }
+        var expected = custom()
+        expected.goal = nil
+        expected.metronome.sound = .tones
+        expected.detectorTuning["full"]?.minimumPlanarity = nil
+        expected.detectorTuning["putt"] = nil
+        #expect(SettingsFile.decode(data) == expected)
+        // And damage elsewhere does not cost the new fields.
+        let other = try #require(SettingsFile.decode(edited { $0["handedness"] = 1 }))
+        #expect(other.goal == custom().goal && other.detectorTuning == custom().detectorTuning && other.metronome.sound == .wood)
     }
 
     @Test func corruptFileIsSetAsideAndReplaced() async throws {
