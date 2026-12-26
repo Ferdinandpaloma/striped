@@ -35,11 +35,21 @@ enum SettingsFile {
     private static func merge(_ stored: [String: Any], into root: inout [String: Any], at path: [String]) {
         for (key, value) in stored {
             let here = path + [key]
+            func accept(_ value: Any) -> Bool {
+                let candidate = replacing(root, here, with: value)
+                guard settings(candidate) != nil else { return false }
+                root = candidate
+                return true
+            }
             if let nested = value as? [String: Any], lookup(root, here) is [String: Any] {
                 merge(nested, into: &root, at: here)
-            } else {
-                let candidate = replacing(root, here, with: value)
-                if settings(candidate) != nil { root = candidate }
+            } else if accept(value) {
+                continue
+            } else if let nested = value as? [String: Any], accept([String: Any]()) {
+                // Nothing by default, such as the tuning of one stroke: keep the fields that can be read.
+                merge(nested, into: &root, at: here)
+            } else if let list = value as? [Any] {
+                _ = accept(list.filter { settings(replacing(root, here, with: [$0])) != nil })
             }
         }
     }

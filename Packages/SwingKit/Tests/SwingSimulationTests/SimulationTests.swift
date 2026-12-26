@@ -135,6 +135,47 @@ import SwingCore
     }
 }
 
+@Suite struct VariationTests {
+    @Test func shapesDoWhatTheirNamesSay() throws {
+        let base = SwingShape(club: .iron)
+        func truth(_ shape: SwingShape) -> GroundTruthSwing {
+            SimulatedSession(rig: SensorRig(sources: [.watch]), elements: [.still(1), .swing(shape), .still(1)]).generate().swings[0]
+        }
+        let normal = truth(base), fast = truth(base.speed(1.25)), half = truth(base.partial(0.5)), tempo = truth(base.tempo(4, duration: 1.2))
+        #expect(abs(try #require(fast.timeline.tempoRatio) - normal.timeline.tempoRatio!) < 1e-9)
+        #expect(abs(fast.timeline.swingDuration * 1.25 - normal.timeline.swingDuration) < 1e-9)
+        #expect(abs(try #require(tempo.timeline.tempoRatio) - 4) < 1e-9 && abs(tempo.timeline.swingDuration - 1.2) < 1e-9)
+        let ratio = half.expected[.peakWristAngularVelocity]! / normal.expected[.peakWristAngularVelocity]!
+        #expect((0.45...0.55).contains(ratio) && abs(half.expected[.hipTurnBackswing]! / normal.expected[.hipTurnBackswing]! - 0.5) < 0.02)
+        #expect(truth(base.practice).expected[.peakWristAcceleration]! <= normal.expected[.peakWristAcceleration]!)
+    }
+
+    /// However the phone sits, turning the body looks the same in the reference frame.
+    @Test(arguments: SensorRig.phoneOrientations, PhonePlacement.allCases)
+    func phoneOrientationDoesNotChangeTheTurn(orientation: Quaternion, placement: PhonePlacement) {
+        var rig = SensorRig(sources: [.phone]).noiseless
+        rig.sampleRates[.phone] = 50
+        rig.phonePlacement = placement
+        rig.phoneMount = rig.phoneMount * orientation
+        let samples = SwingScenario(club: .iron, rig: rig).generate().capture[.phone], address = samples[0].attitude
+        let turn = samples.map { ($0.attitude * address.inverse).twist(about: [0, 0, 1]).degrees }.min()!
+        #expect(abs(turn + 45) < 1.5)
+        #expect(samples.allSatisfy { simd_distance($0.attitude.act($0.gravity), [0, 0, -1]) < 1e-9 })
+    }
+
+    @Test func clockStepsRepeatsAndOutages() {
+        let capture = SwingScenario(club: .iron, rig: SensorRig(sources: [.watch, .phone])).generate().capture
+        let stepped = capture.applying([.clockStep(.watch, at: 1_003, by: -0.5)])[.watch]
+        #expect(zip(stepped, capture[.watch]).allSatisfy { $0.timestamp == $1.timestamp - ($1.timestamp >= 1_003 ? 0.5 : 0) })
+        let repeated = capture.applying([.duplicatedSamples(.watch, fraction: 0.3)])[.watch]
+        #expect(repeated.count > capture[.watch].count && Set(repeated) == Set(capture[.watch]))
+
+        let batches = capture.batches(sessionID: UUID()), late = batches.delayed(.watch, during: 1_002...1_004)
+        #expect(late.count == batches.count && late != batches && late.filter { $0.source == .phone } == batches.filter { $0.source == .phone })
+        #expect(late.filter { $0.source == .watch } == batches.filter { $0.source == .watch }) // late, but still in order
+    }
+}
+
 /// A clock the test moves by hand.
 final class ManualClock: @unchecked Sendable {
     private let lock = NSLock()

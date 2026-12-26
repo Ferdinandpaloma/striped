@@ -27,17 +27,17 @@ public actor SwingStore: SessionStoring {
             ? FileManager.default.temporaryDirectory.appending(path: "SwingStore-\(UUID().uuidString)", directoryHint: .isDirectory)
             : directory ?? URL.applicationSupportDirectory.appending(path: "Swingwright", directoryHint: .isDirectory)
         self.directory = location
-        var raw = location.appending(path: "Raw", directoryHint: .isDirectory)
+        let raw = location.appending(path: "Raw", directoryHint: .isDirectory)
         do {
-            try FileManager.default.createDirectory(at: raw, withIntermediateDirectories: true, attributes: fileProtection)
-            // Roughly 50 MB per hour and only needed to re-run analysis. Results stay in backups.
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try raw.setResourceValues(values)
+            try RawRecordings.makeRoot(raw)
+            try? FileManager.default.removeItem(at: Self.staging(in: location)) // from a restore that was cut off
             container = try SessionDatabase.makeContainer(url: inMemory ? nil : location.appending(path: "Sessions.store"))
         } catch { throw Self.failure("Your practice history could not be opened.", error) }
         recordings = RawRecordings(root: raw)
     }
+
+    /// Beside the recordings, so that finished copies can be moved into place.
+    private static func staging(in directory: URL) -> URL { directory.appending(path: "Raw/restoring", directoryHint: .isDirectory) }
 
     deinit { if isTemporary { try? FileManager.default.removeItem(at: directory) } }
 
@@ -124,16 +124,117 @@ public actor SwingStore: SessionStoring {
         do { return try recordings.capture(sessionID, in: range) } catch { throw Self.failure("The motion recording could not be read.", error) }
     }
 
-    public func backup() async throws -> URL { throw SwingError.invalidState("Backup is not available.") }
-    public func restore(from url: URL) async throws -> Int { throw SwingError.invalidState("Restore is not available.") }
-
     /// Oldest session first.
     public func export(sessionIDs: [UUID], format: ExportFormat) async throws -> URL {
         let wanted = Set(sessionIDs)
         let chosen = Array(try await sessions().filter { wanted.contains($0.id) }.reversed())
         guard !chosen.isEmpty else { throw SwingError.storage("There are no saved sessions to export.") }
-        do { return try Exporter.write(chosen, format: format, folder: exports, raw: { [recordings] in try recordings.capture($0) }) }
-        catch { throw Self.failure("The export could not be created.", error) }
+        let calibrations = try loadCalibrations()
+        do {
+            var exporter = Exporter(settings: try loadSettings(), calibrations: SensorSource.allCases.compactMap { calibrations[$0] },
+                                    recordings: recordings)
+            return try exporter.write(chosen, format: format, folder: exports)
+        } catch { throw Self.failure("The export could not be created.", error) }
+    }
+
+    // MARK: Backup
+
+    /// A session being recorded is included as far as it is saved.
+    public func backup() async throws -> URL {
+        do {
+            let writer = try BackupWriter(folder: exports)
+            do {
+                try writer.write(.info, StoreJSON.encoder.encode(Backup.Info(createdAt: Date(), appVersion: appVersion)))
+                try writer.write(.settings, StoreJSON.encoder.encode(loadSettings()))
+                let calibrations = try loadCalibrations()
+                try writer.write(.calibrations, StoreJSON.encoder.encode(SensorSource.allCases.compactMap { calibrations[$0] }))
+                for id in try await database.sessionIDs() {
+                    try Task.checkCancellation()
+                    guard let session = try await database.session(id: id) else { continue } // deleted meanwhile
+                    for source in SensorSource.allCases {
+                        let recording = recordings.file(id, source)
+                        guard FileManager.default.fileExists(atPath: recording.path) else { continue }
+                        try writer.write(recording: recording, session: id, source: source)
+                    }
+                    try writer.write(.session, StoreJSON.encoder.encode(session), session: id)
+                }
+                try writer.write(.end)
+                return try writer.file.finish()
+            } catch {
+                writer.file.discard()
+                throw error
+            }
+        } catch let error as CancellationError { throw error }
+        catch { throw Self.failure("The backup could not be created.", error) }
+    }
+
+    /// Checks the whole file first, then adds one session at a time, its recordings before the session itself.
+    /// Stopped halfway, it leaves complete sessions only, and running it again adds the rest.
+    ///
+    /// Settings are used only when none were ever saved here, calibrations only for sensors without one.
+    public func restore(from url: URL) async throws -> Int {
+        let isScoped = url.startAccessingSecurityScopedResource()
+        defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
+        let staging = Self.staging(in: directory).appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let manager = FileManager.default
+        defer { try? manager.removeItem(at: staging) }
+        do {
+            let handle = try Self.open(url)
+            defer { try? handle.close() }
+            let reader = try BackupReader(handle)
+            try reader.validate()
+            try reader.rewind()
+
+            var added = 0, staged: [(file: URL, session: UUID, source: SensorSource)] = []
+            while true {
+                try Task.checkCancellation()
+                let header = try reader.next()
+                switch Backup.Kind(rawValue: header.kind) {
+                case .settings:
+                    let data = try reader.document()
+                    if !manager.fileExists(atPath: settingsURL.path), let settings = SettingsFile.decode(data) { try saveSettings(settings) }
+                case .calibrations:
+                    let list = try? StoreJSON.decoder.decode(LossyArray<SensorCalibration>.self, from: reader.document()).elements
+                    let present = try loadCalibrations()
+                    for calibration in list ?? [] where present[calibration.source] == nil { try saveCalibration(calibration) }
+                case .recording:
+                    guard let id = header.session, let source = header.source.flatMap(SensorSource.init) else { throw Backup.damaged }
+                    guard try await !database.contains(id) else { try reader.payload(); continue }
+                    try manager.createDirectory(at: staging, withIntermediateDirectories: true, attributes: fileProtection)
+                    let copy = staging.appending(path: "\(source.rawValue).swb")
+                    guard manager.createFile(atPath: copy.path, contents: nil, attributes: fileProtection) else { throw CocoaError(.fileWriteUnknown) }
+                    let output = try FileHandle(forWritingTo: copy)
+                    defer { try? output.close() }
+                    try reader.payload { try output.write(contentsOf: $0) }
+                    staged.append((copy, id, source))
+                case .session:
+                    var session = try reader.session(header)
+                    session.closeIfInterrupted()
+                    if try await !database.contains(session.id) {
+                        for item in staged where item.session == session.id { try recordings.install(item.file, session: item.session, source: item.source) }
+                        if try await database.insert(session) { added += 1 }
+                    }
+                    staged = []
+                case .end: return added
+                default: try reader.payload()
+                }
+            }
+        } catch let error as CancellationError { throw error }
+        catch { throw Self.failure("The backup could not be restored completely. Sessions already added are kept, and you can try again.", error) }
+    }
+
+    /// Goes through file coordination, which also downloads a file that is still in iCloud. An open file stays
+    /// readable afterwards.
+    private static func open(_ url: URL) throws -> FileHandle {
+        var coordination: NSError?, result: Result<FileHandle, any Error> = .failure(CocoaError(.fileReadUnknown))
+        NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &coordination) { actual in
+            result = Result {
+                guard try actual.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { throw CocoaError(.fileReadCorruptFile) }
+                return try FileHandle(forReadingFrom: actual)
+            }
+        }
+        if let coordination { throw coordination }
+        return try result.get()
     }
 
     // MARK: Helpers

@@ -9,6 +9,10 @@ public enum Degradation: Sendable, Hashable {
     case disconnection(SensorSource, ClosedRange<TimeInterval>)
     /// Device clock error: `offset` seconds at the first sample, growing by `driftPPM`.
     case clockError(SensorSource, offset: TimeInterval, driftPPM: Double)
+    /// The device clock is corrected by `by` seconds at `at`, forward or back.
+    case clockStep(SensorSource, at: TimeInterval, by: TimeInterval)
+    /// Random repetition of a fraction (0...1) of samples, each right after the original.
+    case duplicatedSamples(SensorSource, fraction: Double)
     /// Timestamp noise, seconds RMS. Order is preserved.
     case timestampJitter(SensorSource, TimeInterval)
 }
@@ -29,6 +33,14 @@ extension MotionCapture {
                     s.timestamp += offset + ($0.timestamp - start) * ppm * 1e-6
                     return s
                 }
+            case .clockStep(let source, let time, let step):
+                result.streams[source] = result[source].map {
+                    var s = $0
+                    if s.timestamp >= time { s.timestamp += step }
+                    return s
+                }
+            case .duplicatedSamples(let source, let fraction):
+                result.streams[source] = result[source].flatMap { random.unit() < fraction ? [$0, $0] : [$0] }
             case .timestampJitter(let source, let sigma):
                 let samples = result[source]
                 let times = samples.map { $0.timestamp + sigma * random.gaussian() }.sorted()
@@ -65,5 +77,17 @@ extension Array where Element == MotionBatch {
             if random.unit() < duplicates { keyed.append((late(), batch)) }
         }
         return keyed.enumerated().sorted { ($0.element.key, $0.offset) < ($1.element.key, $1.offset) }.map(\.element.batch)
+    }
+
+    /// Holds back what `source` recorded during `outage` and delivers it in order once data from `outage`'s end arrives.
+    public func delayed(_ source: SensorSource, during outage: ClosedRange<TimeInterval>) -> [MotionBatch] {
+        func isHeld(_ batch: MotionBatch) -> Bool {
+            batch.source == source && batch.samples.first.map { outage.contains($0.timestamp) } == true
+        }
+        let held = filter(isHeld)
+        var rest = filter { !isHeld($0) }
+        let end = rest.firstIndex { ($0.samples.first?.timestamp ?? -.infinity) > outage.upperBound } ?? rest.count
+        rest.insert(contentsOf: held, at: end)
+        return rest
     }
 }

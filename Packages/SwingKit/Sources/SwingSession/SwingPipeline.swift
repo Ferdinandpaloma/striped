@@ -16,6 +16,8 @@ public actor SwingPipeline {
         public var failoverDelay: TimeInterval = 3
         /// Two detections whose impacts are closer than this are the same swing.
         public var minimumSwingSpacing: TimeInterval = 1.5
+        /// Longest wait for a swing in progress to finish before a new club applies.
+        public var clubChangeDelay: TimeInterval = 4
         public init() {}
     }
 
@@ -26,9 +28,12 @@ public actor SwingPipeline {
     private let configuration: Configuration
     private let sessionID: UUID
     private var context: AnalysisContext
-    private var detectors: [SensorSource: any SwingDetecting] = [:]
+    /// Clubs in use from a moment on, oldest first. The first one also covers everything before it.
+    private var clubs: [(from: TimeInterval, club: Club)]
+    private var detectors: [SensorSource: (club: Club, detector: any SwingDetecting)] = [:]
     private var buffers: [SensorSource: [MotionSample]] = [:]
     private var pending: [(swing: DetectedSwing, club: Club)] = []
+    /// One entry per swing of the session, so data delivered again much later adds nothing.
     private var accepted: [(impact: TimeInterval, rank: Int)] = []
     private var swingCount = 0
     private let anchorDate: Date
@@ -39,7 +44,8 @@ public actor SwingPipeline {
     private var events: [DetectionEvent] = []
 
     public init(sessionID: UUID, analyzer: any SwingAnalyzing, context: AnalysisContext, anchorDate: Date,
-                anchorTime: TimeInterval? = nil, configuration: Configuration = .init()) {
+                anchorTime: TimeInterval? = nil, clubs: [(from: TimeInterval, club: Club)] = [], configuration: Configuration = .init()) {
+        self.clubs = clubs.isEmpty ? [(-.infinity, context.club)] : clubs
         self.sessionID = sessionID
         self.analyzer = analyzer
         self.context = context
@@ -52,14 +58,33 @@ public actor SwingPipeline {
         context.clockOffsets[source] = offset
     }
 
-    public func setClub(_ club: Club) {
-        guard club != context.club else { return }
-        context.club = club
-        detectors.removeAll()
+    /// Applies to swings that begin after `time`, on the iPhone clock. nil means after the data received so far.
+    /// Sensors deliver late, so swings made just before the change may still be on their way.
+    public func setClub(_ club: Club, at time: TimeInterval? = nil) {
+        guard club != clubs.last?.club else { return }
+        clubs.append((time ?? newestTime, club))
+    }
+
+    private func club(at time: TimeInterval) -> (from: TimeInterval, club: Club) {
+        clubs.last { $0.from <= time } ?? clubs[0]
+    }
+
+    /// The detector for the club in use at `time`. A swing in progress is finished with the club it began with.
+    /// Returns what the detector it replaces still had to say.
+    private func prepareDetector(_ source: SensorSource, at time: TimeInterval) -> [DetectionEvent] {
+        let current = club(at: time)
+        if let existing = detectors[source] {
+            guard existing.club != current.club else { return [] }
+            let phase = existing.detector.currentPhase
+            guard phase == nil || phase == .address || time - current.from > configuration.clubChangeDelay else { return [] }
+        }
+        let rest = detectors[source]?.detector.takeEvents() ?? []
+        detectors[source] = (current.club, analyzer.makeDetector(source: source, club: current.club, settings: context.settings))
+        return rest
     }
 
     /// Phase in progress on the active detection source.
-    public var currentPhase: SwingPhase? { activeDetectionSource.flatMap { detectors[$0]?.currentPhase } }
+    public var currentPhase: SwingPhase? { activeDetectionSource.flatMap { detectors[$0]?.detector.currentPhase } }
 
     /// Detector decisions since the last call, in the order they were made.
     public func takeEvents() -> [DetectionEvent] {
@@ -70,7 +95,7 @@ public actor SwingPipeline {
     /// Drops in-progress detection, for example across a pause.
     public func interrupt() -> [SwingRecord] {
         let finished = flush()
-        for key in detectors.keys { detectors[key]?.reset() }
+        for key in detectors.keys { detectors[key]?.detector.reset() }
         return finished
     }
 
@@ -78,6 +103,14 @@ public actor SwingPipeline {
         isSimulated = isSimulated || batch.isSimulated
         let source = batch.source
         var last = buffers[source]?.last?.timestamp ?? -.infinity
+        // Far behind what this sensor sent before: its clock was corrected, or an old backlog arrived. Waiting for
+        // it to catch up would mean ignoring the sensor until then.
+        if let newest = batch.samples.last(where: { $0.timestamp.isFinite })?.timestamp, newest < last - configuration.bufferDuration {
+            buffers[source] = nil
+            detectors[source] = nil
+            last = -.infinity
+            hasLateData = true
+        }
         var accepted: [MotionSample] = []
         accepted.reserveCapacity(batch.samples.count)
         for sample in batch.samples {
@@ -93,15 +126,14 @@ public actor SwingPipeline {
         trim(source, before: newest - configuration.bufferDuration)
 
         if Self.detectionPriority.contains(source) {
-            var detector = detectors[source]
-                ?? analyzer.makeDetector(source: source, club: context.club, settings: context.settings)
+            var decisions: [DetectionEvent] = []
             for sample in accepted {
-                if let swing = detector.process(sample) { accept(swing) }
+                if clubs.count > 1 || detectors[source] == nil { decisions += prepareDetector(source, at: sample.timestamp) }
+                if let swing = detectors[source]?.detector.process(sample) { accept(swing) }
             }
-            let decisions = detector.takeEvents()
+            decisions += detectors[source]?.detector.takeEvents() ?? []
             // Only the source in charge explains why a swing was or was not counted.
             if source == activeDetectionSource { events += decisions }
-            detectors[source] = detector
         }
         return analyzeReady(force: false)
     }
@@ -138,8 +170,7 @@ public actor SwingPipeline {
         if now - swing.timeline.finish > configuration.failoverDelay { hasLateData = true }
         events.append(DetectionEvent(time: impact, source: swing.source, kind: .detected, value: swing.confidence))
         accepted.append((impact, rank))
-        accepted.removeAll { now - $0.impact > 600 }
-        pending.append((swing, context.club))
+        pending.append((swing, club(at: swing.timeline.takeaway).club))
     }
 
     private func trim(_ source: SensorSource, before cutoff: TimeInterval) {
@@ -170,25 +201,36 @@ public actor SwingPipeline {
         return output
     }
 
-    /// Replays a stored capture through a fresh pipeline in time order.
+    /// Replays a stored capture through a fresh pipeline in time order. `clubs` lists club changes during the
+    /// session; empty means `context.club` throughout.
     public static func reanalyze(_ capture: MotionCapture, sessionID: UUID, analyzer: any SwingAnalyzing,
-                                 context: AnalysisContext, startDate: Date,
-                                 isSimulated: Bool) async -> (swings: [SwingRecord], events: [DetectionEvent]) {
+                                 context: AnalysisContext, startDate: Date, isSimulated: Bool,
+                                 clubs: [(from: TimeInterval, club: Club)] = []) async -> (swings: [SwingRecord], events: [DetectionEvent]) {
         guard let start = capture.streams.values.compactMap({ $0.first?.timestamp }).min() else { return ([], []) }
         let pipeline = SwingPipeline(sessionID: sessionID, analyzer: analyzer, context: context,
-                                     anchorDate: startDate, anchorTime: start)
+                                     anchorDate: startDate, anchorTime: start, clubs: clubs)
         let chunk = 0.5
-        var pieces: [(slot: Int, batch: MotionBatch)] = []
-        for (source, samples) in capture.streams {
-            for (slot, group) in Dictionary(grouping: samples, by: { Int(($0.timestamp - start) / chunk) }) {
-                pieces.append((slot, MotionBatch(sessionID: sessionID, source: source, sequence: slot,
-                                                 samples: group, isSimulated: isSimulated)))
+        // Walks along the streams instead of regrouping them: a long session is hundreds of megabytes.
+        let streams = capture.streams.sorted { $0.key.rawValue < $1.key.rawValue }
+        var positions = streams.map { _ in 0 }, sequence = 0
+        var swings: [SwingRecord] = [], events: [DetectionEvent] = []
+        while let next = streams.indices.filter({ positions[$0] < streams[$0].value.count })
+            .map({ streams[$0].value[positions[$0]].timestamp }).min() {
+            let end = start + (((next - start) / chunk).rounded(.down) + 1) * chunk
+            for i in streams.indices {
+                let samples = streams[i].value, first = positions[i]
+                var last = first
+                // Written so that a time that is not a number is passed on, and dropped, rather than waited for.
+                while last < samples.count, !(samples[last].timestamp >= end) || samples[last].timestamp <= next { last += 1 }
+                guard last > first else { continue }
+                positions[i] = last
+                sequence += 1
+                swings += await pipeline.ingest(MotionBatch(sessionID: sessionID, source: streams[i].key, sequence: sequence,
+                                                            samples: Array(samples[first..<last]), isSimulated: isSimulated))
             }
+            events += await pipeline.takeEvents()
         }
-        pieces.sort { ($0.slot, $0.batch.source.rawValue) < ($1.slot, $1.batch.source.rawValue) }
-        var swings: [SwingRecord] = []
-        for piece in pieces { swings += await pipeline.ingest(piece.batch) }
         swings += await pipeline.flush()
-        return (swings, await pipeline.takeEvents())
+        return (swings, events + (await pipeline.takeEvents()))
     }
 }

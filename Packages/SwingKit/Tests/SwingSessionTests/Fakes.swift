@@ -67,6 +67,7 @@ final class FakeSource: MotionSource, RemoteSessionProviding, @unchecked Sendabl
     private let lock = NSLock()
     private var _calls: [String] = [], _config: WatchSessionConfig?, _summaries: [SwingSummary] = [], sequence = 0
     var startError: SwingError?
+    var pauseDelay: Duration?, resumeDelay: Duration?, startDelay: Duration?
     /// Sent from inside `start`, `pause` and `stop`, as hardware sources flush their buffers.
     var onStart: (@Sendable (FakeSource) -> Void)?, onPause: (@Sendable (FakeSource) -> Void)?, onStop: (@Sendable (FakeSource) -> Void)?
 
@@ -87,11 +88,19 @@ final class FakeSource: MotionSource, RemoteSessionProviding, @unchecked Sendabl
     func start(_ config: WatchSessionConfig) async throws {
         log("start")
         if let startError { throw startError }
+        if let startDelay { try? await Task.sleep(for: startDelay) }
         lock.withLock { _config = config }
         onStart?(self)
     }
-    func pause() async { log("pause"); onPause?(self) }
-    func resume() async { log("resume") }
+    func pause() async {
+        if let pauseDelay { try? await Task.sleep(for: pauseDelay) }
+        log("pause")
+        onPause?(self)
+    }
+    func resume() async {
+        if let resumeDelay { try? await Task.sleep(for: resumeDelay) }
+        log("resume")
+    }
     func stop() async { log("stop"); onStop?(self) }
     func clockOffset() async -> ClockOffset { .zero }
     func changeClub(_ club: Club) async { log("club \(club.rawValue)") }
@@ -115,9 +124,60 @@ final class FakeSource: MotionSource, RemoteSessionProviding, @unchecked Sendabl
     }
 }
 
+/// A real store behind a slow, full or locked disk.
+final class FaultyStore: SessionStoring, @unchecked Sendable {
+    let base: SwingStore
+    private let lock = NSLock()
+    private var _delay: Duration?, _error: SwingError?, _settingsError: SwingError?
+    var delay: Duration? { get { lock.withLock { _delay } } set { lock.withLock { _delay = newValue } } }
+    /// Thrown by every write of a session or recording.
+    var writeError: SwingError? { get { lock.withLock { _error } } set { lock.withLock { _error = newValue } } }
+    var settingsError: SwingError? { get { lock.withLock { _settingsError } } set { lock.withLock { _settingsError = newValue } } }
+    init(_ base: SwingStore) { self.base = base }
+
+    private func write() async throws {
+        if let delay { try? await Task.sleep(for: delay) }
+        if let writeError { throw writeError }
+    }
+    func loadSettings() async throws -> UserSettings {
+        if let settingsError { throw settingsError }
+        return try await base.loadSettings()
+    }
+    func saveSettings(_ settings: UserSettings) async throws { try await base.saveSettings(settings) }
+    func loadCalibrations() async throws -> [SensorSource: SensorCalibration] { try await base.loadCalibrations() }
+    func saveCalibration(_ calibration: SensorCalibration) async throws { try await base.saveCalibration(calibration) }
+    func sessions() async throws -> [SessionRecord] { try await base.sessions() }
+    func session(id: UUID) async throws -> SessionRecord? { try await base.session(id: id) }
+    func save(_ session: SessionRecord) async throws { try await write(); try await base.save(session) }
+    func deleteSession(id: UUID) async throws { try await base.deleteSession(id: id) }
+    func deleteAllData() async throws { try await base.deleteAllData() }
+    func appendRaw(_ batch: MotionBatch) async throws { try await write(); try await base.appendRaw(batch) }
+    func rawCapture(sessionID: UUID) async throws -> MotionCapture {
+        if let delay { try? await Task.sleep(for: delay) }
+        return try await base.rawCapture(sessionID: sessionID)
+    }
+    func rawCapture(sessionID: UUID, in range: ClosedRange<TimeInterval>) async throws -> MotionCapture {
+        try await base.rawCapture(sessionID: sessionID, in: range)
+    }
+    func export(sessionIDs: [UUID], format: ExportFormat) async throws -> URL { try await base.export(sessionIDs: sessionIDs, format: format) }
+    func backup() async throws -> URL { try await base.backup() }
+    func restore(from url: URL) async throws -> Int { try await base.restore(from: url) }
+}
+
+@MainActor final class FakeLabels: ShotLabelListening {
+    var permissionDelay: Duration?, isListening = false
+    private(set) var say: (@MainActor (String, Club) -> Void)?
+    func start(onLabel: @escaping @MainActor (String, Club) -> Void) async throws {
+        if let permissionDelay { try? await Task.sleep(for: permissionDelay) }
+        isListening = true
+        say = onLabel
+    }
+    func stop() { isListening = false }
+}
+
 /// Polls instead of sleeping for a fixed time.
 @MainActor func eventually(_ condition: () -> Bool) async -> Bool {
-    let deadline = ContinuousClock.now + .seconds(5)
+    let deadline = ContinuousClock.now + .seconds(15)
     while !condition() {
         if ContinuousClock.now > deadline { return false }
         try? await Task.sleep(for: .milliseconds(3))
@@ -127,11 +187,12 @@ final class FakeSource: MotionSource, RemoteSessionProviding, @unchecked Sendabl
 
 @MainActor struct Rig {
     let watch = FakeSource(.watch), headphones = FakeSource(.headphones), phone = FakeSource(.phone)
-    let feedback = FakeFeedback(), store: SwingStore, controller: PracticeController
+    let feedback = FakeFeedback(), labels = FakeLabels(), store: SwingStore, faults: FaultyStore, controller: PracticeController
 
-    init(sources: [SensorSource] = [.watch, .headphones, .phone], store: SwingStore? = nil) throws {
+    init(sources: [SensorSource] = [.watch, .headphones, .phone], store: SwingStore? = nil, analyzer: any SwingAnalyzing = FakeAnalyzer()) throws {
         self.store = try store ?? SwingStore(inMemory: true)
-        controller = PracticeController(store: self.store, analyzer: FakeAnalyzer(), coach: FakeCoach(), feedback: feedback,
+        faults = FaultyStore(self.store)
+        controller = PracticeController(store: faults, analyzer: analyzer, coach: FakeCoach(), feedback: feedback, labels: labels,
                                         sources: [watch, headphones, phone].filter { sources.contains($0.source) }, simulatedSources: [])
     }
 

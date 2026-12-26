@@ -10,7 +10,7 @@ final class TemporaryFolder {
     func raw(_ session: UUID, _ source: SensorSource) -> URL { url.appending(path: "Raw/\(session.uuidString)/\(source.rawValue).swb") }
 }
 
-private func makeSwing(_ session: UUID, _ index: Int) -> SwingRecord {
+func makeSwing(_ session: UUID, _ index: Int) -> SwingRecord {
     let t = Double(index) * 10
     return SwingRecord(
         sessionID: session, index: index, date: Date(timeIntervalSince1970: 1_700_000_000.123 + t), club: .driver,
@@ -19,10 +19,11 @@ private func makeSwing(_ session: UUID, _ index: Int) -> SwingRecord {
         metrics: [Metric(kind: .tempoRatio, value: 2.75, provenance: .calculated, confidence: 0.9, sources: [.watch]),
                   Metric(kind: .hipTurnBackswing, value: 43.5, provenance: .estimated, confidence: 0.6, sources: [.phone])],
         quality: [StreamQuality(source: .watch, sampleRate: 99.5, completeness: 0.98, largestGap: 0.03, clockUncertainty: 0.004)],
-        confidence: 0.85, isSimulated: true, isPracticeSwing: index == 2)
+        confidence: 0.85, isSimulated: true, isPracticeSwing: index == 2,
+        label: index == 1 ? "7 iron" : nil, path: PathSketch(x: [0, -1, 0.5, 1], y: [0, 1, 0, 1], top: 1, impact: 2))
 }
 
-private func makeSession(swings: Int = 3, start: Double = 1_700_000_000.5, notes: String = "") -> SessionRecord {
+func makeSession(swings: Int = 3, start: Double = 1_700_000_000.5, notes: String = "") -> SessionRecord {
     let id = UUID()
     return SessionRecord(
         id: id, startDate: Date(timeIntervalSince1970: start), endDate: Date(timeIntervalSince1970: start + 600),
@@ -30,12 +31,15 @@ private func makeSession(swings: Int = 3, start: Double = 1_700_000_000.5, notes
         isSimulated: true,
         insights: [CoachingInsight(ruleID: "tempo", severity: .attention, title: "Tempo", explanation: "Why", evidence: "2.7 : 1",
                                    drill: Drill(name: "Count", steps: ["One", "Two"]), metric: .tempoRatio, confidence: 0.7)],
-        notes: notes)
+        notes: notes, removedImpacts: [77.5],
+        events: [DetectionEvent(time: 12.1, source: .watch, kind: .detected, value: 0.85),
+                 DetectionEvent(time: 40, source: .watch, kind: .rejected, reason: "tempoRatio", value: 0.9, limit: 1.2),
+                 DetectionEvent(time: 50, source: nil, kind: .flaggedMissed)])
 }
 
-private func makeBatch(_ session: UUID, _ sequence: Int) -> MotionBatch { makeBatch(session, .watch, sequence) }
+func makeBatch(_ session: UUID, _ sequence: Int, count: Int = 10) -> MotionBatch { makeBatch(session, .watch, sequence, count: count) }
 
-private func makeBatch(_ session: UUID, _ source: SensorSource, _ sequence: Int, count: Int = 10) -> MotionBatch {
+func makeBatch(_ session: UUID, _ source: SensorSource, _ sequence: Int, count: Int = 10) -> MotionBatch {
     MotionBatch(sessionID: session, source: source, sequence: sequence, samples: (0..<count).map {
         MotionSample(timestamp: 100 + Double(sequence * count + $0) / 100, attitude: .identity,
                      rotationRate: [Double(sequence), 0, 0], userAcceleration: [0.5, 0, 0], gravity: [0, 0, -1])
@@ -183,6 +187,13 @@ private func makeBatch(_ session: UUID, _ source: SensorSource, _ sequence: Int,
         s.audio.volume = 0.3
         s.audio.spokenMetrics = [.hipTurnBackswing, .tempoRatio]
         s.metronome.ratio = 2.5
+        s.metronome.sound = .wood
+        s.audio.spokenLabelsEnabled = true
+        s.goal = PracticeGoal(kind: .quietHead, startDate: Date(timeIntervalSinceReferenceDate: 700_000_000))
+        var tuning = DetectorTuning()
+        tuning.peakRateScale = 0.8
+        tuning.minimumPlanarity = 0.4
+        s.detectorTuning = ["full": tuning, "putt": tuning]
         s.targets[.putter] = SwingTargets(tempoRatio: 2.2, tempoTolerance: 0.1, backswingDuration: 0.65)
         return s
     }
@@ -220,6 +231,52 @@ private func makeBatch(_ session: UUID, _ source: SensorSource, _ sequence: Int,
         var expected = custom()
         expected.handedness = .right
         #expect(SettingsFile.decode(data) == expected)
+    }
+
+    /// As version 0.1.0 wrote it, before goals, tuning, sounds and spoken labels existed.
+    @Test func fileFromTheFirstVersionGetsDefaultsForNewFields() throws {
+        let data = try edited { object in
+            object["goal"] = nil
+            object["detectorTuning"] = nil
+            for (group, key) in [("audio", "spokenLabelsEnabled"), ("metronome", "sound")] {
+                var fields = object[group] as! [String: Any]
+                fields[key] = nil
+                object[group] = fields
+            }
+        }
+        var expected = custom()
+        expected.goal = nil
+        expected.detectorTuning = [:]
+        expected.audio.spokenLabelsEnabled = false
+        expected.metronome.sound = .tones
+        #expect(SettingsFile.decode(data) == expected)
+    }
+
+    @Test func damagedNewFieldsCostOnlyThemselves() throws {
+        let data = try edited { object in
+            object["goal"] = ["kind": "flyingCarpet", "startDate": 1]
+            var metronome = object["metronome"] as! [String: Any]
+            metronome["sound"] = 7
+            object["metronome"] = metronome
+            var tuning = object["detectorTuning"] as! [String: Any]
+            var full = tuning["full"] as! [String: Any]
+            full["minimumPlanarity"] = "wide"
+            tuning["full"] = full
+            tuning["putt"] = 3
+            object["detectorTuning"] = tuning
+            var audio = object["audio"] as! [String: Any]
+            audio["spokenMetrics"] = ["hipTurnBackswing", "carryDistance", "tempoRatio"]
+            object["audio"] = audio
+        }
+        var expected = custom()
+        expected.goal = nil
+        expected.metronome.sound = .tones
+        expected.detectorTuning["full"]?.minimumPlanarity = nil
+        expected.detectorTuning["putt"] = nil
+        #expect(SettingsFile.decode(data) == expected)
+        // And damage elsewhere does not cost the new fields.
+        let other = try #require(SettingsFile.decode(edited { $0["handedness"] = 1 }))
+        #expect(other.goal == custom().goal && other.detectorTuning == custom().detectorTuning && other.metronome.sound == .wood)
     }
 
     @Test func corruptFileIsSetAsideAndReplaced() async throws {
@@ -266,7 +323,7 @@ private func makeBatch(_ session: UUID, _ source: SensorSource, _ sequence: Int,
         #expect(rows.count == 4 && rows.allSatisfy { $0.count == rows[0].count })
         let first = Dictionary(uniqueKeysWithValues: zip(rows[0], rows[1]))
         #expect(first["session_id"] == a.id.uuidString && first["session_notes"] == notes)
-        #expect(first["tempoRatio (backswing:downswing)"] == "2.75" && first["tempoRatio_provenance"] == "calculated")
+        #expect(first["label"] == "7 iron" && first["tempoRatio (ratio to 1)"] == "2.75" && first["tempoRatio_provenance"] == "calculated")
         #expect(first["hipTurnBackswing (deg)"] == "43.5" && first["hipTurnBackswing_provenance"] == "estimated")
         #expect(first["headYawRange (deg)"] == "" && first["simulated"] == "true")
         #expect(rows[3][0] == b.id.uuidString)
@@ -274,8 +331,13 @@ private func makeBatch(_ session: UUID, _ source: SensorSource, _ sequence: Int,
 
     @Test func jsonRoundTripsAndRawIsIncluded() async throws {
         struct Envelope: Decodable {
-            struct Raw: Decodable { var sessionID: UUID; var source: SensorSource; var samples: [[Double]] }
+            struct Raw: Decodable { var sessionID: UUID; var source: SensorSource; var samples: [[Double]]; var wallClockOffset_s: Double? }
+            struct Detection: Decodable { var detectionSensitivity: Double; var detectorTuning: [String: DetectorTuning] }
             var formatVersion: Int
+            var device: String
+            var system: String
+            var detectionSettings: Detection
+            var calibrations: [SensorCalibration]
             var sessions: [SessionRecord]
             var rawFields: [String]?
             var raw: [Raw]?
@@ -283,16 +345,47 @@ private func makeBatch(_ session: UUID, _ source: SensorSource, _ sequence: Int,
         let store = try SwingStore(inMemory: true), session = makeSession()
         try await store.save(session)
         for source in [SensorSource.watch, .phone] {
-            for i in 0..<3 { try await store.appendRaw(makeBatch(session.id, source, i, count: 1500)) }
+            for i in [1, 0, 2, 0] { // one late, one repeated
+                var batch = makeBatch(session.id, source, i, count: 1500)
+                if source == .watch { batch.wallClockOffset = 1_700_000_000.25 }
+                try await store.appendRaw(batch)
+            }
         }
+        var settings = UserSettings()
+        settings.detectionSensitivity = 0.75
+        settings.detectorTuning["full"] = DetectorTuning()
+        settings.detectorTuning["full"]?.minimumPeakRatio = 1.5
+        try await store.saveSettings(settings)
+        let calibration = SensorCalibration(source: .phone, date: Date(timeIntervalSince1970: 5), addressAttitude: .identity,
+                                            deviceToBody: .identity, gyroBias: [0.1, 0, 0], stillness: 0.02, quality: 0.9)
+        try await store.saveCalibration(calibration)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let plain = try decoder.decode(Envelope.self, from: Data(contentsOf: await store.export(sessionIDs: [session.id], format: .json)))
-        #expect(plain.formatVersion == 1 && plain.raw == nil && plain.sessions[0].swings.map(\.metrics) == session.swings.map(\.metrics))
+        #expect(plain.formatVersion == 2 && plain.raw == nil && plain.sessions[0].swings.map(\.metrics) == session.swings.map(\.metrics))
+        #expect(plain.sessions[0].events == session.events && plain.calibrations == [calibration])
+        #expect(plain.detectionSettings.detectionSensitivity == 0.75 && plain.detectionSettings.detectorTuning == settings.detectorTuning)
+        #expect(!plain.device.isEmpty && plain.system.contains("."))
         let full = try decoder.decode(Envelope.self, from: Data(contentsOf: await store.export(sessionIDs: [session.id], format: .jsonWithRaw)))
         #expect(full.raw?.map(\.source) == [.watch, .phone])
         #expect(full.raw?.allSatisfy { $0.samples.count == 4500 && $0.samples[0].count == full.rawFields?.count } == true)
-        #expect(full.raw?[0].samples[0][0] == 100)
+        #expect(full.raw?[0].samples.map { $0[0] } == (0..<3).flatMap { makeBatch(session.id, .watch, $0, count: 1500).samples.map(\.timestamp) })
+        #expect(full.raw?.map(\.wallClockOffset_s) == [1_700_000_000.25, nil])
         await #expect(throws: SwingError.self) { try await store.export(sessionIDs: [UUID()], format: .csv) }
+    }
+
+    @Test func rawCSVHasOneRowPerSample() async throws {
+        let store = try SwingStore(inMemory: true), a = makeSession(start: 1_600_000_000), b = makeSession(), silent = makeSession()
+        for session in [a, b, silent] { try await store.save(session) }
+        for i in [1, 0, 2, 1] { try await store.appendRaw(makeBatch(a.id, .phone, i, count: 4_000)) }
+        try await store.appendRaw(makeBatch(b.id, 0))
+        let url = try await store.export(sessionIDs: [b.id, a.id, silent.id], format: .rawCSV)
+        let rows = parse(try String(contentsOf: url, encoding: .utf8))
+        #expect(rows.count == 1 + 12_000 + 10 && rows.allSatisfy { $0.count == 18 })
+        #expect(rows[0].prefix(6) == ["session_id", "session_start", "session_simulated", "source", "timestamp_s", "qw"])
+        #expect(rows[1..<12_001].allSatisfy { $0[0] == a.id.uuidString && $0[3] == "phone" })
+        #expect(rows[1..<12_001].map { Double($0[4]) } == (0..<3).flatMap { makeBatch(a.id, $0, count: 4_000).samples.map(\.timestamp) })
+        #expect(rows[12_001][0] == b.id.uuidString && rows[12_001].suffix(9) == ["0.0", "0.0", "0.0", "0.5", "0.0", "0.0", "0.0", "0.0", "-1.0"])
+        await #expect(throws: SwingError.self) { try await store.export(sessionIDs: [silent.id], format: .rawCSV) }
     }
 }
