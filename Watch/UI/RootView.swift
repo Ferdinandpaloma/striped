@@ -3,6 +3,7 @@ import SwingCore
 
 struct RootView: View {
     @Bindable var controller: WatchController
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
@@ -21,6 +22,7 @@ struct RootView: View {
             Text(controller.alertMessage ?? "")
         }
         .task { await controller.requestPermissions() }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { controller.refreshPermissions() } }
     }
 }
 
@@ -83,22 +85,57 @@ struct StartView: View {
     }
 }
 
-/// iPhone connection and undelivered recordings, as icon plus text.
+/// iPhone connection plus the current notice with what it means, as icon and text.
 struct LinkStatusView: View {
     let controller: WatchController
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Label(controller.isPhoneReachable ? "iPhone connected" : "iPhone not connected",
+        VStack(alignment: .leading, spacing: 4) {
+            Label(controller.isPhoneReachable ? "iPhone connected" : "iPhone not in reach",
                   systemImage: controller.isPhoneReachable ? "iphone" : "iphone.slash")
                 .foregroundStyle(controller.isPhoneReachable ? .primary : .secondary)
-            // One or two batches are always in transit while recording.
-            if controller.pendingCount > 2 || (controller.phase == .idle && controller.pendingCount > 0) {
-                Label("Waiting to sync", systemImage: "arrow.triangle.2.circlepath")
-                    .foregroundStyle(.secondary)
-                    .accessibilityHint("Recorded motion is stored on this watch until your iPhone receives it")
+            if let notice = controller.notice {
+                Label(notice.title, systemImage: notice.symbol).foregroundStyle(notice.isProblem ? .orange : .primary)
+                Text(notice.explanation).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
         .font(.footnote)
+    }
+}
+
+extension WatchNotice {
+    /// Fits one line under the live figures.
+    var title: String {
+        switch self {
+        case .motionDenied: "Motion access is off"
+        case .noMotion: "No motion data"
+        case .wristMustStayRaised: "Keep wrist raised"
+        case .savingOnWatch: "Saving on watch"
+        case .sending: "Sending to iPhone"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .motionDenied: "hand.raised.fill"
+        case .noMotion: "exclamationmark.triangle.fill"
+        case .wristMustStayRaised: "exclamationmark.triangle.fill"
+        case .savingOnWatch: "applewatch"
+        case .sending: "arrow.triangle.2.circlepath"
+        }
+    }
+    var isProblem: Bool {
+        switch self {
+        case .motionDenied, .noMotion, .wristMustStayRaised: true
+        case .savingOnWatch, .sending: false
+        }
+    }
+    var explanation: String {
+        switch self {
+        case .motionDenied: "Turn it on in Settings › Privacy & Security › Motion & Fitness."
+        case .noMotion: "The watch sensors sent nothing for a few seconds. If this stays, end the session and restart your watch."
+        case .wristMustStayRaised: "Without a running workout, recording stops when your wrist drops. Allow workouts for Swingwright in Settings › Health › Apps."
+        case .savingOnWatch: "Swings are kept here and sent when your iPhone is back in reach."
+        case .sending: "Recorded motion stays on this watch until your iPhone has it."
+        }
     }
 }
