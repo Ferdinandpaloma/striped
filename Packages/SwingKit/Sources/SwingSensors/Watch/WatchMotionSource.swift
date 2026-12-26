@@ -382,6 +382,13 @@ public final class WatchMotionSource: NSObject, MotionSource, RemoteSessionProvi
             emit(output, config: processor!.link.config)
             return
         }
+        if case .missedSwing(let id, let watchTime) = message {
+            guard let processor, processor.link.config.sessionID == id else { return }
+            // Without a clock match, the arrival time is the better guess.
+            let offset = processor.clockOffset
+            events.send(.missedSwing(id, at: offset.uncertainty < 1 ? watchTime + offset.offset : arrival))
+            return
+        }
         if case .status(let status) = message {
             watchStatus = status
             watchVersion = .some(status.appVersion)

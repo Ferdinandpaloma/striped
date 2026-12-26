@@ -135,8 +135,7 @@ final class PracticeFlowTests: XCTestCase {
         launch("-skipOnboarding", "-simulated", "-seedFixtures", "-startTab", "settings", "-openBackup")
         XCTAssertTrue(app.buttons["Choose a backup file"].waitForExistence(timeout: 30))
         tap("Create a backup")
-        let result = app.buttons.matching(NSPredicate(format: "label IN {'Save or share it', 'Try again'}")).firstMatch
-        XCTAssertTrue(result.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Save or share it"].waitForExistence(timeout: 30))
     }
 
     func testChipsAndPuttsAskForAWristSensor() {

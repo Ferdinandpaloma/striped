@@ -36,8 +36,8 @@ struct RootView: View {
         .onChange(of: controller.settings.metronome) { _, settings in
             if metronome.isRunning { metronome.start(settings, volume: controller.settings.audio.volume) }
         }
-        .onChange(of: controller.isActive, initial: true) { _, active in
-            UIApplication.shared.isIdleTimerDisabled = active
+        .onChange(of: controller.isActive || router.isCameraOpen, initial: true) { _, staysAwake in
+            UIApplication.shared.isIdleTimerDisabled = staysAwake
         }
         .onChange(of: controller.state) { old, new in
             // Sessions can also start or stop from the watch, or stop themselves.

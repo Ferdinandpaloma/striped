@@ -98,6 +98,8 @@ public enum LinkMessage: Codable, Sendable, Hashable {
     case clockPong(id: UInt32, phoneTime: TimeInterval, watchTime: TimeInterval)
     /// iPhone → watch, authoritative result for display and haptics.
     case swing(SwingSummary)
+    /// Watch → iPhone: the golfer made a swing that was not counted. Time on the watch's motion clock.
+    case missedSwing(UUID, watchTime: TimeInterval)
 }
 
 public enum LinkEnvelope: Sendable {

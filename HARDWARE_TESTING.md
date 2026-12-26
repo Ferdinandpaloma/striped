@@ -105,7 +105,7 @@ Use a range or a net, with nobody near you. Film from the side at 240 fps for pa
 - [ ] **9.1** 10 swings with an iron, 10 with a wedge, 10 with the driver. Write down made / counted: iron ____, wedge ____, driver ____.
 - [ ] **9.2** *Expect:* sound, haptic and tempo arrive within 3 seconds of the finish. The watch shows the hand path once the iPhone has worked it out.
 - [ ] **9.3** Haptics feel different: a rising pattern when the tempo is on target, a falling one when it is off, a single click when a swing has no tempo.
-- [ ] **9.4** When a swing is not counted, mark it as missed in the app straight away. Remove swings that were none.
+- [ ] **9.4** When a swing is not counted, mark it as missed straight away: on the watch, turn the Crown to the second page and tap Missed a swing. The iPhone has the same button. Remove swings that were none.
 - [ ] **9.5** Things that must not count, 2 minutes each: walking, waggles, picking up balls, changing clubs, drinking.
 
 *Look at:* Diagnostics › Detection events. Each rejected movement names the check that failed, with its value and limit. *Send:* the raw export and your counts.

@@ -15,7 +15,7 @@ final class AccessibilityTests: XCTestCase {
 
     func testDetailScreens() throws {
         try audit([
-            ("Progress", "Averages so far", ["-startTab", "history", "-progress"]),
+            ("Progress", "Your usual range", ["-startTab", "history", "-progress"]),
             ("Sensors", "Arm sensors", ["-openDevices"]),
             ("Session", "Averages", ["-openLatestSession"]),
             ("Swing", "Phases", ["-openLatestSwing"]),
@@ -43,6 +43,7 @@ final class AccessibilityTests: XCTestCase {
     func testSettingsScreensAndLivePractice() throws {
         try audit([
             ("Backup", "Create a backup", ["-startTab", "settings", "-openBackup"]),
+            ("Diagnostics", "Copy report", ["-startTab", "settings", "-openDiagnostics"]),
             ("Sounds", "Listen for club names", ["-startTab", "settings", "-openAudio"]),
             ("Live practice", "Missed a swing", ["-autoStart", "-goal", "tempoOnTarget"]),
         ])
@@ -72,7 +73,8 @@ final class AccessibilityTests: XCTestCase {
                 if issue.auditType == .hitRegion, issue.element?.elementType == .other { return true }
                 if issue.element == nil { return true }
                 // Seen in full at the largest sizes; the audit misreads wrapped list rows and menu pickers.
-                let readable = ["These numbers come from", "All full swings", "Right-handed", "Lead pocket", "Elapsed time"]
+                let readable = ["These numbers come from", "All full swings", "Right-handed", "Lead pocket", "Elapsed time",
+                                "Copy report", "Share report", "Simulated sensors. None"]
                 if issue.auditType == .textClipped, let label = issue.element?.label, readable.contains(where: label.hasPrefix) { return true }
                 let element = issue.element.map { "\($0.elementType.rawValue) “\($0.label)” \(frame)" } ?? "no element"
                 problems.append("\(name): \(issue.compactDescription) | \(element)")

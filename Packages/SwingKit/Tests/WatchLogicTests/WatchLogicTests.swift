@@ -253,6 +253,8 @@ private func config(_ club: Club = .iron, id: UUID = UUID()) -> WatchSessionConf
         q.add(.pause(id)); q.add(.stop(id))
         check(q.drain() == [.stop(id)])
         check(q.commands.isEmpty)
+        q.add(.missedSwing(id, watchTime: 5)); q.add(.missedSwing(id, watchTime: 9))
+        check(q.drain() == [.missedSwing(id, watchTime: 5), .missedSwing(id, watchTime: 9)])
     }
 }
 

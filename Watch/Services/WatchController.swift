@@ -188,6 +188,14 @@ final class WatchController {
 
     func stop() { dispatch(.stop(nil, .local)) }
 
+    /// Marks a swing that was not counted, for judging and tuning detection later.
+    func markMissedSwing() {
+        guard phase == .recording, let id = machine.linkSessionID else { return }
+        lastWord = Date()
+        if !isSimulatedSession { send(.missedSwing(id, watchTime: link.motionTime)) }
+        play(.click)
+    }
+
     func togglePause() {
         dispatch(phase == .paused ? .resume(nil, .local) : .pause(nil, .local))
     }
@@ -227,7 +235,7 @@ final class WatchController {
                 lastWord = Date()
                 let isNews = tally.received(summary, isCaughtUp: pendingCount <= 2, at: Date())
                 if isNews { playSwingHaptic(onTarget: summary.isOnTarget) }
-            case .status, .clockPing, .clockPong: break
+            case .status, .clockPing, .clockPong, .missedSwing: break
             }
         }
     }

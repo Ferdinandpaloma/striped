@@ -3,6 +3,8 @@
 Free, local-first iOS 17+ / watchOS 10+ golf swing analysis. No accounts, ads, purchases, analytics SDKs or third-party dependencies.
 
 ## Layout and ownership
+Owners are roles used when several agents work at once.
+
 | Path | Role | Owner |
 |---|---|---|
 | `Packages/SwingKit/Sources/SwingCore` | Models, contracts, codecs. Change only via the lead | Lead |
@@ -23,6 +25,8 @@ Each package target owns its matching `Tests/<Target>Tests` directory.
 - Unavailable metrics are absent, never zero. Every `Metric` carries provenance and confidence. Impact is always estimated. Headphones give orientation, never position.
 - Simulated data sets `isSimulated` and is labelled in the UI.
 - Tunable thresholds live in documented configuration structs.
+- A released SwiftData schema version never changes; add a new version and a migration stage (`SwingStore/Schema.swift`).
+- Stored detector reason names and `Codable` keys are permanent. Additions are optional or have defaults.
 - Swift 6 language mode, no warnings. Public API only; no private frameworks.
 
 ## Commands

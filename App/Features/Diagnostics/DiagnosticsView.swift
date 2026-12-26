@@ -14,7 +14,7 @@ struct DiagnosticsView: View {
     var body: some View {
         SettingsForm {
             if let report {
-                if report.isSimulated { Section { SimulatedBanner(text: "Simulated sensors. None of these figures come from hardware.") } }
+                if report.isSimulated { Section { SimulatedBanner(text: "Simulated sensors. None of these figures come from hardware.").listRowInsets(EdgeInsets()).listRowBackground(Color.clear) } }
                 Section {
                     NavigationLink("Tune swing detection") { DetectionTuningView() }
                     Button(hasCopied ? "Copied" : "Copy report", systemImage: hasCopied ? "checkmark" : "doc.on.doc") {
@@ -22,7 +22,7 @@ struct DiagnosticsView: View {
                         hasCopied = true
                     }
                     ShareLink("Share report", item: report.text(settings: controller.settings, errors: errors))
-                } footer: { Text("The report has sensor figures and detection events. It leaves out device names, notes and swing labels.") }
+                } footer: { ListFooter("The report has sensor figures and detection events. It leaves out device names, notes and swing labels.") }
                 Section(heading: "Recording") { ForEach(report.recording) { DiagnosticRow(item: $0) } }
                 ForEach(report.sensors) { sensor in
                     Section {

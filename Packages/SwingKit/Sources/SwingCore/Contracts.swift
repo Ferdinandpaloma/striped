@@ -174,6 +174,8 @@ public enum RemoteSessionEvent: Sendable {
     case pause(UUID)
     case resume(UUID)
     case stop(UUID)
+    /// The golfer marked a swing that was not counted. iPhone clock.
+    case missedSwing(UUID, at: TimeInterval)
     /// Recorded while disconnected and delivered later. Timestamps are already on the iPhone clock.
     /// Call the closure once with whether the data is safely stored; until then the sender keeps its copy.
     case imported(WatchSessionConfig, [MotionBatch], stored: @Sendable (Bool) -> Void)

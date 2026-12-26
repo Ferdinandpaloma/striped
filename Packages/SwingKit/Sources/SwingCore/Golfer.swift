@@ -84,7 +84,7 @@ public struct SwingTargets: Codable, Sendable, Hashable {
     public static func defaults(for club: Club) -> SwingTargets {
         switch club.stroke {
         case .full: SwingTargets(tempoRatio: 3, backswingDuration: 0.8, hipTurnDegrees: 45, maxHeadRotationDegrees: 20)
-        case .pitch: SwingTargets(tempoRatio: 2.5, backswingDuration: 0.7, maxHeadRotationDegrees: 15)
+        case .pitch: SwingTargets(tempoRatio: 2, backswingDuration: 0.7, maxHeadRotationDegrees: 15)
         case .chip: SwingTargets(tempoRatio: 2, backswingDuration: 0.55, maxHeadRotationDegrees: 10)
         case .putt: SwingTargets(tempoRatio: 2, backswingDuration: 0.6, maxHeadRotationDegrees: 5)
         }

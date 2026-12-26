@@ -108,7 +108,7 @@ struct CommandQueue: Sendable, Equatable {
 
     mutating func add(_ message: LinkMessage) {
         switch message {
-        case .start:
+        case .start, .missedSwing:
             commands.append(message)
         case .pause(let id), .resume(let id):
             removeToggles(id)

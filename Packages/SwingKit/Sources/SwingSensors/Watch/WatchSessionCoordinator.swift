@@ -132,7 +132,7 @@ struct WatchSessionCoordinator: Sendable {
             return desired?.config.sessionID == id ? .stop(id) : nil
         case .status(let status):
             return receive(status)
-        case .club, .clockPing, .clockPong, .swing:
+        case .club, .clockPing, .clockPong, .swing, .missedSwing:
             return nil
         }
     }

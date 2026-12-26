@@ -7,7 +7,7 @@ struct CameraAnalysisView: View {
     @State private var model = CameraModel()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
-    @Environment(PracticeController.self) private var controller
+    @Environment(Router.self) private var router
 
     var body: some View {
         content
@@ -15,12 +15,11 @@ struct CameraAnalysisView: View {
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 model.appear()
-                // Nobody touches the screen while the phone stands on a tripod.
-                UIApplication.shared.isIdleTimerDisabled = true
+                router.isCameraOpen = true
             }
             .onDisappear {
                 model.disappear()
-                UIApplication.shared.isIdleTimerDisabled = controller.isActive
+                router.isCameraOpen = false
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { model.appear() } else if phase == .background { model.disappear() }

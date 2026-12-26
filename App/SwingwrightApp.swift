@@ -36,15 +36,16 @@ final class Launch {
     let library = SessionLibrary()
     let router = Router()
     @ObservationIgnored private var activities: PracticeActivityManager?
+    @ObservationIgnored private var widgets: WidgetSnapshotWriter?
 
     init() {
         result = Result { try Self.environment() }
-        connectActivities()
+        connect()
     }
 
     func retry() {
         result = Result { try Self.environment() }
-        connectActivities()
+        connect()
     }
 
     private static func environment() throws -> AppEnvironment {
@@ -59,9 +60,12 @@ final class Launch {
         return try AppEnvironment.live()
     }
 
-    private func connectActivities() {
+    private func connect() {
         guard case .success(let environment) = result else { return }
         activities = PracticeActivityManager(controller: environment.controller)
+        widgets = WidgetSnapshotWriter(controller: environment.controller)
+        // The watch can launch the app in the background, where no view appears to do this.
+        Task { await environment.controller.bootstrap() }
     }
 }
 

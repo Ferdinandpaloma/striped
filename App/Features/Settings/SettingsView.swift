@@ -4,12 +4,12 @@ import SwingSensors
 import SwingSession
 
 struct SettingsView: View {
-    private enum Route: Hashable { case targets, audio, sensors, export, backup, privacy }
+    private enum Route: Hashable { case targets, audio, sensors, diagnostics, export, backup, privacy }
     @Environment(PracticeController.self) private var controller
     @Environment(Router.self) private var router
     @State private var confirmsErase = false
     @State private var path = LaunchOptions.has("-export") ? NavigationPath([Route.export]) : LaunchOptions.has("-openBackup") ? NavigationPath([Route.backup])
-        : LaunchOptions.has("-openAudio") ? NavigationPath([Route.audio]) : NavigationPath()
+        : LaunchOptions.has("-openDiagnostics") ? NavigationPath([Route.diagnostics]) : LaunchOptions.has("-openAudio") ? NavigationPath([Route.audio]) : NavigationPath()
 
     var body: some View {
         @Bindable var controller = controller
@@ -36,6 +36,7 @@ struct SettingsView: View {
                 } footer: { ListFooter("Raise this if swings are missed. Lower it if waggles or practice moves are counted. It applies from your next session.") }
                 Section {
                     NavigationLink("Sensors and calibration", value: Route.sensors)
+                    NavigationLink("Diagnostics", value: Route.diagnostics)
                     Toggle("Simulated sensors", isOn: Binding(get: { controller.settings.useSimulatedSensors }, set: controller.setSimulated))
                         .disabled(controller.isActive)
                 } header: { ListHeading("Sensors") } footer: {
@@ -62,6 +63,7 @@ struct SettingsView: View {
                 case .targets: ClubTargetsView()
                 case .audio: AudioSettingsView()
                 case .sensors: DevicesView()
+                case .diagnostics: DiagnosticsView()
                 case .export: ExportView()
                 case .backup: BackupView()
                 case .privacy: PrivacyView()

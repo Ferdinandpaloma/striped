@@ -32,7 +32,7 @@ struct DetectionTuningView: View {
                         ForEach(sessions) { Text(title($0)).tag(Optional($0.id)) }
                     }
                 } footer: {
-                    if let session { Text("Changes below apply to every \(session.club.stroke.displayName) you make, not just this session.") }
+                    if let session { ListFooter("Changes below apply to all your \(session.club.stroke.displayName.lowercased()), not just this session.") }
                 }
                 if let session {
                     limits(for: session.club.stroke)
@@ -44,7 +44,7 @@ struct DetectionTuningView: View {
                         Button("Go back to built-in values", role: .destructive) { reset(session.club.stroke) }
                             .foregroundStyle(Palette.bad)
                             .disabled(tuning.isDefault && sensitivity == 0.5 && draft == controller.settings)
-                    } footer: { Text("Built-in values come from generated swings, not real ones. Compare several sessions before you save.") }
+                    } footer: { ListFooter("Built-in values come from generated swings, not real ones. Compare several sessions before you save.") }
                 }
             }
         }
@@ -77,7 +77,7 @@ struct DetectionTuningView: View {
         let builtIn = DetectorConfiguration(source: .watch, stroke: stroke, sensitivity: 0.5)
         Section {
             ValueSlider(title: "Sensitivity", value: $sensitivity, range: 0...1, step: 0.05, text: String(format: "%.2f", sensitivity))
-        } footer: { Text("Higher accepts slower and shorter swings, for every club.") }
+        } footer: { ListFooter("Higher accepts slower and shorter swings, for every club.") }
         Section {
             limit("Downswing speed needed", $tuning.peakRateScale, builtIn: 1, range: 0.4...2, format: "× %.2f")
             limit("Backswing turn needed", $tuning.backswingRotationScale, builtIn: 1, range: 0.4...2, format: "× %.2f")
@@ -86,7 +86,7 @@ struct DetectionTuningView: View {
             limit("Movement after the finish", $tuning.maximumSettleFraction, builtIn: builtIn.maximumSettleFraction, range: 0.1...1, format: "at most %.2f")
             limit("Movement at address", $tuning.maximumAddressRateFraction, builtIn: builtIn.maximumAddressRateFraction, range: 0.1...1.5, format: "at most %.2f")
         } header: { ListHeading("Limits") } footer: {
-            Text("Turn on only what the rejections point to. Movement is a share of the swing’s own peak speed.")
+            ListFooter("Turn on only what the rejections point to. Movement is a share of the swing’s own peak speed.")
         }
     }
 
@@ -204,17 +204,6 @@ struct DetectionComparison {
         rejections = rejected.map { EventLine($0, time: clock.text(at: $0.time)) }
         reasons = Dictionary(grouping: rejected) { $0.reason.map { DetectionCheck($0).title } ?? "Not stated" }.map { ($0.key, $0.value.count) }
             .sorted { ($1.count, $0.reason) < ($0.count, $1.reason) }
-    }
-}
-
-extension StrokeType {
-    fileprivate var displayName: String {
-        switch self {
-        case .full: "full swing"
-        case .pitch: "pitch"
-        case .chip: "chip"
-        case .putt: "putt"
-        }
     }
 }
 

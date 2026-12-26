@@ -25,6 +25,8 @@ final class PhoneLink: NSObject, BatchTransport {
 
     /// Clock pongs must use the clock of the motion timestamps.
     func setClock(_ value: MonotonicClock) { clock.withLock { $0 = value } }
+    /// Now, on the clock of the motion samples.
+    var motionTime: TimeInterval { clock.withLock { $0 }.now() }
 
     func activate() {
         guard WCSession.isSupported() else { return }

@@ -10,7 +10,7 @@ struct LiveView: View {
         NavigationStack {
             TabView(selection: $page) {
                 SwingGlanceView(controller: controller).tag(0)
-                ControlsView(controller: controller).tag(1)
+                ControlsView(controller: controller) { page = 0 }.tag(1)
             }
             .tabViewStyle(.verticalPage)
             // Beside the clock, which leaves the small watches enough height for the results.
@@ -175,6 +175,7 @@ private struct GoalDots: View {
 
 private struct ControlsView: View {
     let controller: WatchController
+    let onDone: () -> Void
     @State private var confirmsEnd = false
 
     var body: some View {
@@ -186,6 +187,14 @@ private struct ControlsView: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .tint(.yellow)
+                Button {
+                    controller.markMissedSwing()
+                    onDone()
+                } label: {
+                    Label("Missed a swing", systemImage: "flag").frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .disabled(controller.phase != .recording)
+                .accessibilityHint("Marks a swing that was not counted")
                 Button(role: .destructive) { confirmsEnd = true } label: {
                     Label("End session", systemImage: "stop.fill").frame(maxWidth: .infinity, minHeight: 44)
                 }

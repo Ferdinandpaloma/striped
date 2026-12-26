@@ -61,6 +61,7 @@ public final class PracticeController {
     private let lifecycle = Gate()
     /// Changes to stored sessions read, change and write back, so they take turns.
     private let library = Gate()
+    private var bootstrapping: Task<Void, Never>?
     private var isBootstrapped = false
     private let checkpointInterval: TimeInterval = 15
     private var lastCheckpoint: (duration: TimeInterval, sources: [SensorSource]) = (0, [])
@@ -100,8 +101,14 @@ public final class PracticeController {
     // MARK: Launch
 
     /// Loads persisted state, closes sessions interrupted by a crash, and begins observing devices.
+    /// Happens once; every caller waits until it is done.
     public func bootstrap() async {
-        guard !isBootstrapped else { return }
+        let running = bootstrapping ?? Task { await load() }
+        bootstrapping = running
+        await running.value
+    }
+
+    private func load() async {
         isBootstrapped = true
         let interrupted = await lifecycle.run {
             do {
@@ -459,6 +466,7 @@ public final class PracticeController {
         case .pause(let id) where id == session?.id: await pause()
         case .resume(let id) where id == session?.id: await resume()
         case .stop(let id) where id == session?.id: await stop()
+        case .missedSwing(let id, let time) where id == session?.id: await flagMissedSwing(at: time)
         // On its own, because analysis takes a while and the next event may be a pause.
         case .imported(let config, let batches, let stored): Task { stored(await importBatches(batches, config: config)) }
         default: break
@@ -639,9 +647,10 @@ public final class PracticeController {
     }
 
     /// Notes that a swing just made was not counted. The time helps find it in the recording.
-    public func flagMissedSwing() async {
+    /// `time` is on the iPhone clock; nil means just now.
+    public func flagMissedSwing(at time: TimeInterval? = nil) async {
         guard state == .recording || state == .paused, let id = session?.id else { return }
-        let time = monitor.streams.values.compactMap(\.lastSampleTime).max() ?? uptime()
+        let time = time ?? monitor.streams.values.compactMap(\.lastSampleTime).max() ?? uptime()
         lastActivity = uptime()
         await edit(id) { $0.events = Self.trimmed(($0.events ?? []) + [DetectionEvent(time: time, source: nil, kind: .flaggedMissed)]) }
         // Tells the watch that practice goes on; its own time limit cannot see swings that nothing detected.

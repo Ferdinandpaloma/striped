@@ -12,6 +12,8 @@ final class Router {
     var finishedSession: SessionLink?
     /// Sheets that present errors themselves; the root stays quiet while any is open.
     var openSheets = 0
+    /// Camera mode is on screen; nobody touches a phone on a tripod.
+    var isCameraOpen = false
     /// Drill chosen for the current or next session.
     var drill: Drill?
     var practicePath = NavigationPath()

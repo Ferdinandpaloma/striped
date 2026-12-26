@@ -8,28 +8,28 @@ Status: **Done** = built and tested in simulators. **Partial** / **Missing** = s
 |---|---|---|---|---|
 | Tempo, backswing and downswing time on every swing (free) | Watch or iPhone detection | Done, HW | | |
 | Chime, then spoken tempo; choose what is read (free) | Chime, speech, choice of metrics | Done, HW | | |
-| Metronome: takeaway, top, impact; four full-swing paces, 2:1 short game; sounds (free) | Adjustable ratio and pace | Partial | Named paces, second sound, automatic short-game setting | 1 |
-| Practice modes by club, metronome set to match (free) | 8 clubs with own targets | Partial | Metronome follows club | 1 |
-| Spoken shot labels such as "seven iron", off by default | None | Missing | On-device speech recognition | 3 |
-| Hip turn and sway (Premium) | Hip turn, tilt, rate, sway indicator | Done, HW | Add hip turn at impact. Sway is an indicator, not a distance | 1 |
+| Metronome: takeaway, top, impact; four full-swing paces, 2:1 short game; sounds (free) | Named paces, adjustable ratio, two sounds, 2:1 short game | Done, HW | How it sounds needs a check on devices | |
+| Practice modes by club, metronome set to match (free) | 8 clubs with own targets; metronome follows the club | Done | | |
+| Spoken shot labels such as "seven iron", off by default | On-device recognition of English club names, off by default | Done, HW | Never run with a real microphone | |
+| Hip turn and sway (Premium) | Hip turn, turn at impact, tilt, rate, sway indicator | Done, HW | Sway is an indicator, not a distance | |
 | Head turn, forward/back, up/down (Premium) | Head turn, nod, tilt, stability | Done, HW | Orientation only; headphones cannot measure displacement | |
-| Swing plane and hand path (Premium) | Hand plane angle, estimated path figure | Done, HW | Compact path for glances | 1 |
+| Swing plane and hand path (Premium) | Hand plane angle, estimated path figure and compact path | Done, HW | | |
 | Wrist speed (Premium) | Peak wrist speed, estimated | Done, HW | | |
-| Wrist rotation at impact against address | Backswing and downswing rotation | Partial | At-impact value | 1 |
-| Putting aid with live stroke path | Putting mode | Partial | Stroke path view, back and through balance | 1 |
-| Live Activity with tempo and hand path | Tempo and count | Partial | Path and goal | 2 |
-| Home and Lock Screen widgets | None | Missing | | 2 |
-| Watch shows tempo, hand path, goal | Tempo, count | Partial | Path and goal | 1 |
+| Wrist rotation at impact against address | Backswing, downswing and at-impact rotation | Done, HW | | |
+| Putting aid with live stroke path | Putting mode with stroke path and back-and-through balance | Done, HW | Weakest detection; short putts are the least certain | |
+| Live Activity with tempo and hand path | Tempo, count, path and goal | Done, HW | System layouts not seen on a device | |
+| Home and Lock Screen widgets | Last session and goal | Done, HW | Never shown by the system yet; needs the App Group in the signing profile | |
+| Watch shows tempo, hand path, goal | Tempo, count, path and goal | Done, HW | | |
 | Recording continues if the phone link drops; stop from either device; auto-stop after 15 min | Same | Done, HW | | |
-| Coach note after each session against your usual, with a drill (Premium; 78 rules, 60 drills) | 12 rules, 10 drills, mostly against targets | Partial | Usual ranges, more rules and drills, drill library | 1 |
-| Goals in sets of 10 with levels | None | Missing | | 1 |
-| Progress by club: usual range, last session, Same/Steadier/Drifting; set targets there (Premium) | Trend chart, bests | Partial | Usual ranges and labels | 1 |
-| Session report: every swing and session averages (Premium) | Session summary | Partial | Table of all measures | 2 |
-| Flag swing detection problems | Remove false detections | Partial | Flag missed swings | 1 |
-| Calibration how-to visual | Text and countdown | Partial | Illustrated steps | 2 |
-| Version mismatch message | None | Missing | | 2 |
-| Cloud backup, account (Premium) | Export only | Partial | Backup and restore by file, no account or server | 2 |
+| Coach note after each session against your usual, with a drill (Premium; 78 rules, 60 drills) | Rules against your targets and your usual range; drill library by club and measure | Done, HW | Fewer rules and drills than Striped (theirs: 78 and 60) | 3 |
+| Goals in sets of 10 with levels | Seven goals in sets of ten with levels | Done, HW | | |
+| Progress by club: usual range, last session, Same/Steadier/Drifting; set targets there (Premium) | Usual range, last session, trend labels, targets set in place | Done, HW | | |
+| Session report: every swing and session averages (Premium) | Averages and a table of every swing | Done | | |
+| Flag swing detection problems | Mark missed swings, remove false ones, tuning screen that uses both | Done, HW | | |
+| Calibration how-to visual | Illustrated steps with countdown | Done, HW | | |
+| Version mismatch message | Message when watch and iPhone versions differ | Done, HW | | |
+| Cloud backup, account (Premium) | Backup and restore by file, no account or server | Done, HW | No automatic cloud copy, by design | |
 | Device readiness screen | Sensors screen | Done, HW | | |
 
 ## Only in Swingwright
-Bluetooth arm sensors for the second arm, camera pose mode, raw data export, swing comparison, provenance and confidence on every number, dual-sensor sequencing, no account, no subscription.
+Bluetooth arm sensors for the second arm, camera pose mode, raw data export, diagnostics with a detection tuning screen, swing comparison, provenance and confidence on every number, dual-sensor sequencing, no account, no subscription.

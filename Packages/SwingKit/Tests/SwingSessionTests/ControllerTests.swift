@@ -144,7 +144,11 @@ import SwingStore
         await rig.controller.setLabel(" 7 iron ", swing: rig.controller.swings[0])
         let sent = rig.watch.summaries.count
         await rig.controller.flagMissedSwing()
-        #expect(rig.watch.summaries.count == sent + 1 && rig.watch.summaries.last?.count == 1)
+        rig.watch.remote.send(.missedSwing(rig.controller.session!.id, at: 6.5))
+        rig.watch.remote.send(.missedSwing(UUID(), at: 7))
+        #expect(await eventually { rig.controller.session?.events?.contains { $0.kind == .flaggedMissed && $0.time == 6.5 } == true })
+        #expect(rig.controller.session?.events?.count { $0.kind == .flaggedMissed } == 2)
+        #expect(rig.watch.summaries.count == sent + 2 && rig.watch.summaries.last?.count == 1)
         await rig.controller.stop()
         let record = try #require(rig.controller.session)
         #expect(record.swings[0].label == "7 iron")
