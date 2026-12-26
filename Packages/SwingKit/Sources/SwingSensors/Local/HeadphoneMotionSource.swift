@@ -123,7 +123,7 @@ public final class HeadphoneMotionSource: NSObject, MotionSource, CMHeadphoneMot
                 .yesNo("Supported by this iPhone", manager.isDeviceMotionAvailable),
                 .init("Motion access", CMHeadphoneMotionManager.authorizationStatus().label),
                 .yesNo("Headphones connected", isConnected),
-                .init("Audio output", AVAudioSession.sharedInstance().currentRoute.outputs.first?.portName ?? "None"),
+                .init("Audio output name", AVAudioSession.sharedInstance().currentRoute.outputs.first?.portName ?? "None"),
             ]
             switch sensorSide {
             case .headphoneLeft: items.append(.init("Motion comes from", "Left side"))

@@ -202,7 +202,7 @@ struct DetectionComparison {
             .map { Change(id: $0.id, time: clock.text(at: $0.timeline.impact), isAdded: $1) }
         let rejected = events.filter { $0.kind == .rejected }.sorted { $0.time < $1.time }
         rejections = rejected.map { EventLine($0, time: clock.text(at: $0.time)) }
-        reasons = Dictionary(grouping: rejected) { $0.reason ?? "Not stated" }.map { ($0.key, $0.value.count) }
+        reasons = Dictionary(grouping: rejected) { $0.reason.map { DetectionCheck($0).title } ?? "Not stated" }.map { ($0.key, $0.value.count) }
             .sorted { ($1.count, $0.reason) < ($0.count, $1.reason) }
     }
 }

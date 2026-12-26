@@ -99,7 +99,7 @@ public final class BluetoothIMUSource: MotionSource, @unchecked Sendable {
         return queue.sync {
             var items: [DiagnosticItem] = [
                 .init("Bluetooth", snapshot.radio.label),
-                .init("Paired sensor", snapshot.remembered[source]?.name ?? "None"),
+                .init("Paired sensor name", snapshot.remembered[source]?.name ?? "None"),
             ]
             guard snapshot.remembered[source] != nil else { return items }
             items += stream.diagnosticItems

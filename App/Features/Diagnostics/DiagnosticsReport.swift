@@ -155,8 +155,13 @@ struct EventLine: Identifiable {
         case .flaggedMissed: "You marked a missed swing"
         case .flaggedFalse: "You removed this swing"
         }
-        var parts = [event.source?.displayName, event.reason].compactMap { $0 }
-        if let value = event.value { parts.append(String(format: "%.2f", value) + (event.limit.map { String(format: " (limit %.2f)", $0) } ?? "")) }
+        let check = event.reason.map(DetectionCheck.init)
+        var parts = [event.source?.displayName, check?.title].compactMap { $0 }
+        if let value = event.value {
+            if let check {
+                parts.append(check.text(value) + (event.limit.map { ", needs \(value < $0 ? "at least" : "at most") \(check.text($0))" } ?? ""))
+            } else { parts.append("confidence " + Format.percent(value * 100)) }
+        }
         detail = parts.joined(separator: ", ")
     }
 
@@ -164,6 +169,45 @@ struct EventLine: Identifiable {
         guard let session else { return [] }
         let clock = SessionClock(session)
         return (session.events ?? []).sorted { $0.time > $1.time }.prefix(limit).map { EventLine($0, time: clock.text(at: $0.time)) }
+    }
+}
+
+/// A detector check in the words of the tuning screen, with values in familiar units.
+struct DetectionCheck {
+    private enum Unit { case degreesPerSecond, degrees, seconds, gravity, ratio, share }
+    let title: String
+    private let unit: Unit
+
+    init(_ reason: String) {
+        (title, unit) = switch reason {
+        case "peakRate": ("Downswing too slow", .degreesPerSecond)
+        case "axisOpposition": ("Back and down not in opposite directions", .share)
+        case "peakRatio": ("Downswing not faster than backswing", .ratio)
+        case "backswingRotation": ("Backswing too short", .degrees)
+        case "forwardRotation": ("Follow-through too short", .ratio)
+        case "peakPosition": ("Fastest away from the ball", .ratio)
+        case "backswingDuration": ("Backswing time", .seconds)
+        case "downswingDuration": ("Downswing time", .seconds)
+        case "tempoRatio": ("Tempo", .ratio)
+        case "planarity": ("Downswing not in one plane", .share)
+        case "addressRate": ("Movement at address", .share)
+        case "addressAcceleration": ("Jolt at address", .gravity)
+        case "noAddress": ("No address seen", .ratio)
+        case "settle": ("Movement after the finish", .share)
+        case "gap": ("Sensor data missing", .seconds)
+        default: (reason, .ratio)
+        }
+    }
+
+    func text(_ value: Double) -> String {
+        switch unit {
+        case .degreesPerSecond: String(format: "%.0f°/s", value * 180 / .pi)
+        case .degrees: String(format: "%.0f°", value * 180 / .pi)
+        case .seconds: String(format: "%.2f s", value)
+        case .gravity: String(format: "%.2f g", value)
+        case .ratio: String(format: "× %.2f", value)
+        case .share: String(format: "%.2f", value)
+        }
     }
 }
 
