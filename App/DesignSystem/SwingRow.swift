@@ -6,7 +6,6 @@ import SwingSession
 /// carry the simulated banner.
 struct SwingRow: View {
     let swing: SwingRecord
-    var showsClub = false
     @Environment(PracticeController.self) private var controller
     @State private var confirmsRemoval = false
 
@@ -51,18 +50,16 @@ struct SwingRow: View {
     @ViewBuilder private var headline: some View {
         Text(swing.value(.tempoRatio).map(Format.ratio) ?? "No tempo").font(.headline).monospacedDigit().foregroundStyle(Palette.ink)
         if let label = swing.label { Text(label).font(.subheadline).foregroundStyle(Palette.inkSecondary) }
-        if showsClub { Text(swing.club.displayName).font(.subheadline).foregroundStyle(Palette.inkSecondary) }
         if swing.isPracticeSwing { StatusChip(text: "Practice swing", symbol: "minus.circle") }
     }
 }
 
 struct SwingList: View {
     let swings: [SwingRecord]
-    var showsClub = false
     var body: some View {
         LazyVStack(spacing: 0) {
             ForEach(swings) { swing in
-                SwingRow(swing: swing, showsClub: showsClub)
+                SwingRow(swing: swing)
                 if swing.id != swings.last?.id { Divider().overlay(Palette.line).padding(.leading, 58) }
             }
         }

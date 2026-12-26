@@ -22,7 +22,7 @@ struct SwingFigure: View {
             Text(title).font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
             drawing.aspectRatio(1, contentMode: .fit).background(Palette.inset, in: .rect(cornerRadius: 10))
         }
-        .frame(maxWidth: 320)
+        .frame(maxWidth: 220)
     }
 
     private var caption: String {

@@ -181,22 +181,22 @@ struct OnboardingView: View {
             ForEach([SensorSource.watch, .headphones, .phone]) { source in
                 let usable = controller.devices[source]?.state.isUsable == true
                 VStack(alignment: .leading, spacing: 6) {
-                Button { calibrating = source } label: {
-                    HStack {
-                        Label(source.displayName, systemImage: source.symbol)
-                        Spacer()
-                        if controller.calibrations[source] != nil {
-                            StatusChip(text: "Calibrated", symbol: "checkmark", tone: .good)
-                        } else {
-                            Text(usable ? "Calibrate" : "Not connected").foregroundStyle(Palette.inkSecondary)
+                    Button { calibrating = source } label: {
+                        HStack {
+                            Label(source.displayName, systemImage: source.symbol)
+                            Spacer()
+                            if controller.calibrations[source] != nil {
+                                StatusChip(text: "Calibrated", symbol: "checkmark", tone: .good)
+                            } else {
+                                Text(usable ? "Calibrate" : "Not connected").foregroundStyle(Palette.inkSecondary)
+                            }
                         }
                     }
-                }
-                .buttonStyle(SecondaryButtonStyle())
-                .disabled(!usable)
-                if let step = source.nextStep(controller.devices[source]) {
-                    Text(step).font(.subheadline).foregroundStyle(Palette.inkSecondary).padding(.horizontal, 4)
-                }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .disabled(!usable)
+                    if let step = source.nextStep(controller.devices[source]) {
+                        Text(step).font(.subheadline).foregroundStyle(Palette.inkSecondary).padding(.horizontal, 4)
+                    }
                 }
             }
         }
