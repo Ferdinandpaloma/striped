@@ -1,9 +1,13 @@
 import SwiftUI
+import SwingCore
 import WidgetKit
 
 @main
 struct SwingwrightWidgets: WidgetBundle {
-    var body: some Widget { PracticeLiveActivity() }
+    var body: some Widget {
+        PracticeLiveActivity()
+        LastSessionWidget()
+    }
 }
 
 struct PracticeLiveActivity: Widget {
@@ -25,7 +29,13 @@ struct PracticeLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(spacing: 6) {
-                        if let ratio = context.state.tempoRatio { SlateTempoBar(ratio: ratio) }
+                        HStack(spacing: 12) {
+                            if let path = context.state.path { SlatePath(path: path).frame(height: 36) }
+                            VStack(alignment: .leading, spacing: 6) {
+                                if let ratio = context.state.tempoRatio { SlateTempoBar(ratio: ratio) }
+                                GoalLine(state: context.state)
+                            }
+                        }
                         HStack {
                             StatusLine(state: context.state, isSimulated: context.attributes.isSimulated)
                             Spacer()
@@ -74,22 +84,48 @@ private struct LockScreenView: View {
                 StatusLine(state: state, isSimulated: isSimulated)
             }
             .font(.subheadline)
-            HStack(alignment: .lastTextBaseline) {
+            HStack(alignment: .bottom) {
                 Readout(label: "Swings", value: "\(state.swingCount)")
                 Spacer()
                 Readout(label: "Last tempo", value: state.tempoText)
                 Spacer()
+                if let path = state.path {
+                    SlatePath(path: path).frame(height: 46)
+                    Spacer()
+                }
                 VStack(alignment: .trailing, spacing: 0) {
                     Text("Time").font(.caption).foregroundStyle(Palette.onSlateSecondary)
                     ElapsedText(state: state).font(.title2.weight(.semibold).width(.condensed))
                 }
             }
             if let ratio = state.tempoRatio { SlateTempoBar(ratio: ratio) }
+            GoalLine(state: state)
             if isStale {
                 Text("Open Swingwright to refresh.").font(.caption).foregroundStyle(Palette.slateCaution)
             }
         }
         .padding(16)
+    }
+}
+
+private struct SlatePath: View {
+    let path: PathSketch
+    var body: some View {
+        PathSketchView(path: path, backswing: Palette.slateBackswing, downswing: Palette.slateDownswing, lineWidth: 2.5)
+    }
+}
+
+private struct GoalLine: View {
+    let state: PracticeActivityAttributes.ContentState
+    var body: some View {
+        if let set = state.goalSet, let required = state.goalRequiredHits, let title = state.goalTitle {
+            HStack(spacing: 8) {
+                GoalMarks(set: set, hit: Palette.slateGood, miss: Palette.slateCaution, size: 9)
+                Text(title).font(.caption).foregroundStyle(Palette.onSlateSecondary).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(title): \(set.count { $0 }) of \(set.count) swings hit, \(required) of \(GoalProgress.setSize) needed")
+        }
     }
 }
 
