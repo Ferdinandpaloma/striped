@@ -80,4 +80,123 @@ import Testing
 
         #expect(rules(session(6, completeness: 0.6) { _ in [:] }) == ["data.gaps"])
     }
+
+    /// Four earlier sessions and today's, with small natural variation around `usual`.
+    func today(_ now: [MetricKind: Double], usual: [MetricKind: Double], club: Club = .iron, count: Int = 10, spread: Double = 0.02,
+               todaySpread: Double? = nil, seed: UInt64 = 1, settings: UserSettings = UserSettings()) -> [CoachingInsight] {
+        var random = SeededRandom(seed)
+        func make(_ day: Double, _ values: [MetricKind: Double], _ spread: Double) -> SessionRecord {
+            session(count, club: club, day: day) { _ in values.mapValues { $0 * (1 + spread * random.gaussian()) } }
+        }
+        let past = [4.0, 3, 2, 1].map { make($0, usual, spread) }
+        return engine.insights(for: make(9, usual.merging(now) { $1 }, todaySpread ?? spread), history: past, settings: settings)
+    }
+
+    static let normal: [MetricKind: Double] = [
+        .tempoRatio: 3, .backswingDuration: 0.8, .headPeakRotationAtImpact: 14, .headPitchRange: 6, .hipTurnBackswing: 42,
+        .hipTurnAtImpact: 25, .hipToWristLag: 45, .swingPlaneAngle: 52, .wristRotationAtImpact: 12, .wristRotationBackswing: 45,
+        .followThroughRotation: 150, .peakWristAngularVelocity: 1300, .planeDeviation: 4,
+    ]
+
+    @Test func unchangedSessionGetsPraiseAndARhythmDrill() throws {
+        let found = today([:], usual: Self.normal)
+        let first = try #require(found.first)
+        #expect(first.ruleID == "usual.unchanged" && first.severity == .positive && first.drill?.metric == .tempoRatio)
+        #expect(first.evidence.contains("3.0 : 1") && first.evidence.contains("12 other measurements"))
+        // It is only said when nothing needs work.
+        #expect(!today([.hipTurnBackswing: 25], usual: Self.normal).contains { $0.ruleID == "usual.unchanged" })
+    }
+
+    @Test(arguments: [
+        (MetricKind.headPeakRotationAtImpact, 18.5, "usual.headPeakRotationAtImpact.higher"), (.hipTurnBackswing, 36, "usual.hipTurnBackswing.lower"),
+        (.hipToWristLag, 28, "usual.hipToWristLag.lower"), (.swingPlaneAngle, 60, "usual.swingPlaneAngle.higher"),
+        (.wristRotationAtImpact, 2, "usual.wristRotationAtImpact.lower"), (.followThroughRotation, 100, "usual.followThroughRotation.lower"),
+    ] as [(MetricKind, Double, String)])
+    func changesFromUsualComeFirstAndQuoteNumbers(kind: MetricKind, value: Double, rule: String) throws {
+        let first = try #require(today([kind: value], usual: Self.normal).first)
+        #expect(first.ruleID == rule)
+        #expect(first.metric == kind && first.drill != nil)
+        #expect(first.evidence.contains("10 swings") && first.evidence.contains("4 sessions") && first.evidence.contains("usual range"))
+    }
+
+    @Test func spreadIsComparedWithUsualSpread() {
+        #expect(today([:], usual: [.tempoRatio: 3], spread: 0.02, todaySpread: 0.09).contains { $0.ruleID == "usual.tempoRatio.looser" })
+        #expect(today([:], usual: [.tempoRatio: 3], count: 20, spread: 0.1, todaySpread: 0.065).allSatisfy { $0.severity == .positive })
+    }
+
+    /// With nothing really different, the coach should rarely claim that something is.
+    @Test func chanceRarelyLooksLikeAChange() {
+        let claims = (1...60).count { seed in
+            today([:], usual: Self.normal, spread: 0.05, seed: UInt64(seed)).contains { $0.severity != .positive && $0.ruleID.hasPrefix("usual.") }
+        }
+        #expect(claims <= 12, "\(claims) of 60 sessions")
+    }
+
+    @Test func shortGameRules() throws {
+        let putts = engine.insights(for: session(8, club: .putter) { _ in [.tempoRatio: 2, .strokeBalance: 0.5] }, history: [], settings: UserSettings())
+        let follow = try #require(putts.first)
+        #expect(follow.ruleID == "short.follow" && follow.evidence.contains("5.0°") && follow.evidence.contains("10°"))
+        #expect(rules(session(8, club: .chip) { _ in [.strokeBalance: 0.7] }).isEmpty)
+        #expect(rules(session(8, club: .iron) { _ in [.strokeBalance: 0.4] }).isEmpty)
+        #expect(rules(session(8, club: .pitch) { i in [.peakWristAngularVelocity: i % 2 == 0 ? 300 : 500] }) == ["short.pace"])
+        #expect(rules(session(8, club: .putter) { _ in [.hipToWristLag: -60] }).isEmpty)
+        #expect(rules(session(8, club: .putter) { i in [.swingPlaneAngle: i % 2 == 0 ? 40 : 80] }).isEmpty)
+        // Every drill suits the stroke.
+        for club in Club.allCases {
+            let bad = session(20, club: club) { i in
+                [.tempoRatio: i % 2 == 0 ? 1.2 : 1.8, .backswingDuration: 0.3, .headPeakRotationAtImpact: 60, .strokeBalance: 0.3,
+                 .peakWristAngularVelocity: 900 - 25 * Double(i), .swingPlaneAngle: 40 + 20 * Double(i % 2), .hipTurnBackswing: 10]
+            }
+            let found = engine.insights(for: bad, history: [], settings: UserSettings())
+            #expect(found.contains { $0.severity == .attention })
+            for drill in found.compactMap(\.drill) { #expect(drill.strokes?.contains(club.stroke) ?? true, "\(club) \(drill.name)") }
+        }
+    }
+
+    @Test func wristHipAndSessionShape() {
+        #expect(rules(session(8) { i in [.wristRotationAtImpact: i % 2 == 0 ? -15 : 15] }) == ["wrist.variableRoll"])
+        #expect(rules(session(8) { _ in [.hipTurnAtImpact: -8] }) == ["hip.closedAtImpact"])
+        #expect(rules(session(8) { _ in [.headPeakRotationAtImpact: 4] }) == ["head.quiet"])
+        let loosening = session(24) { i in [.tempoRatio: 3 + (i < 12 ? 0.05 : 0.5) * (i % 2 == 0 ? 1 : -1)] }
+        #expect(rules(loosening).contains("session.looser"))
+    }
+
+    @Test func mixedClubsAreComparedWithTheirOwnTargets() throws {
+        func mixed(_ driver: Double, _ iron: Double) -> SessionRecord {
+            var s = session(14) { i in [.tempoRatio: (i < 6 ? driver : iron) + 0.05 * Double(i % 2)] }
+            for i in 0..<6 { s.swings[i].club = .driver }
+            return s
+        }
+        let found = engine.insights(for: mixed(2.2, 3), history: [], settings: UserSettings())
+        let clubs = try #require(found.first { $0.ruleID == "clubs.tempo" })
+        #expect(clubs.evidence.contains("Driver: 2.2 : 1 over 6 swings") && clubs.evidence.contains("Iron: 3.0 : 1 over 8 swings"))
+        // The other notes say which swings they mean.
+        #expect(found.filter { $0.ruleID != "clubs.tempo" }.allSatisfy { $0.evidence.contains("8 iron swings") })
+        #expect(rules(mixed(3, 3)).contains("clubs.steady"))
+        var settings = UserSettings()
+        settings.targets[.driver] = SwingTargets(tempoRatio: 2.2, backswingDuration: 0.7)
+        #expect(!engine.insights(for: mixed(2.2, 3), history: [], settings: settings).contains { $0.ruleID == "clubs.tempo" })
+    }
+
+    @Test func theChosenGoalLeadsAndDrillsRotate() throws {
+        let poor = session(8) { _ in [.tempoRatio: 2.2, .hipTurnBackswing: 20] }
+        var settings = UserSettings()
+        #expect(engine.insights(for: poor, history: [], settings: settings).first?.metric == .tempoRatio)
+        settings.goal = PracticeGoal(kind: .fullerTurn, startDate: .distantPast)
+        settings.targets[.iron] = SwingTargets(tempoRatio: 2.7, backswingDuration: 0.8, hipTurnDegrees: 45)
+        #expect(engine.insights(for: poor, history: [], settings: settings).first?.metric == .hipTurnBackswing)
+
+        var before = session(8, day: -1) { _ in [.tempoRatio: 2.2] }
+        before.insights = engine.insights(for: before, history: [], settings: UserSettings())
+        let next = engine.insights(for: poor, history: [before], settings: UserSettings())
+        #expect(next.first?.ruleID == before.insights.first?.ruleID && next.first?.drill != before.insights.first?.drill)
+    }
+
+    @Test func drillCatalogueIsComplete() {
+        let drills = engine.drills
+        #expect((28...40).contains(drills.count))
+        #expect(Set(drills.map(\.name)).count == drills.count)
+        #expect(drills.allSatisfy { $0.steps.count >= 3 && $0.purpose?.isEmpty == false && $0.metric != nil && $0.strokes?.isEmpty != true })
+        for stroke in StrokeType.allCases { #expect(drills.count { $0.strokes?.contains(stroke) ?? true } >= 6, "\(stroke)") }
+    }
 }

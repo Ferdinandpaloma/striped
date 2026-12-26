@@ -19,19 +19,49 @@ public struct CoachingEngine: Coaching {
         public var abruptTransition: TimeInterval = 0.035
         public var variablePlaneDegrees = 5.0
         public var fatigueSpeedDrop = 0.07
+        /// Swings in each half of a session before the halves are compared for rhythm.
+        public var minimumSwingsPerHalf = 8
+        /// Spread of forearm roll at impact, degrees. Timing error alone explains a few degrees.
+        public var variableRollDegrees = 10.0
+        public var steadyPlaneDegrees = 2.0
+        /// Hips further than this behind their address position at impact, degrees.
+        public var closedHipsDegrees = 3.0
+        /// Through over back. Shorter follow-throughs than this are mentioned.
+        public var shortPuttBalance = 0.8
+        public var shortStrokeBalance = 0.6
+        /// Relative spread of the peak rate in short strokes.
+        public var variablePace = 0.15
+        /// Difference in tempo miss between clubs.
+        public var clubTempoDifference = 0.4
         public var minimumHistorySessions = 2
+        /// Metrics that must all be normal before the session is called unchanged.
+        public var minimumUnchangedMetrics = 3
+        /// Share of the other metrics that may still be outside their range.
+        public var unchangedAllowance = 0.15
+        public var maximumUsualChanges = 2
         public var maximumInsights = 6
         public init() {}
     }
 
     public var configuration = Configuration()
+    public var usualConfiguration = UsualConfiguration()
+    public var goalConfiguration = GoalConfiguration()
 
     public init() {}
 
     public func insights(for session: SessionRecord, history: [SessionRecord], settings: UserSettings) -> [CoachingInsight] {
         let real = session.swings.filter { !$0.isPracticeSwing }
-        guard let club = mainClub(real, preferred: session.club) else { return [] }
-        let data = Data(swings: real.filter { $0.club == club }, minimum: configuration.minimumMetricConfidence)
+        guard let club = Self.mainClub(real, preferred: session.club) else { return [] }
+        // Simulated and real sessions are never compared.
+        let past = history.filter { $0.id != session.id && $0.isSimulated == session.isSimulated && $0.startDate < session.startDate }
+            .sorted { $0.startDate > $1.startDate }
+        let swings = real.filter { $0.club == club }
+        let earlier = past.lazy.map { $0.swings.filter { !$0.isPracticeSwing && $0.club == club } }
+            .filter { [least = usualConfiguration.minimumSwings] in $0.count >= least }
+        let recent = Array(earlier.prefix(usualConfiguration.maximumLookback))
+        let data = Data(swings: swings, minimum: configuration.minimumMetricConfidence, stroke: club.stroke,
+                        noun: swings.count == real.count ? "swings" : Self.noun(club),
+                        usual: usual(latest: swings, earlier: recent))
         let targets = settings.targets(for: club)
 
         var found: [Finding] = []
@@ -43,33 +73,42 @@ public struct CoachingEngine: Coaching {
         found += hips(data, targets)
         found += sequence(data)
         found += plane(data)
+        found += wrist(data)
+        found += shortStrokes(data)
         found += fatigue(data)
-        found += progress(data, session: session, history: history, club: club, targets: targets)
+        found += progress(data, earlier: recent, club: club, targets: targets)
+        found += clubs(real, main: club, settings: settings)
+        found += usualChanges(data, besides: found)
         found += dataQuality(real)
+        if found.allSatisfy({ $0.severity == .positive }) { found += unchanged(data) }
 
         // Attention before information before praise; then by how far outside normal the numbers are,
-        // weighted by confidence. Rule ID breaks ties so the order never changes between runs.
+        // weighted by confidence. What the golfer chose to work on counts more. Rule ID breaks ties so the order
+        // never changes between runs.
         let order: [CoachingInsight.Severity: Int] = [.attention: 0, .info: 1, .positive: 2]
-        found.sort {
-            let a = (order[$0.severity]!, -$0.weight * $0.confidence, $0.rule)
-            let b = (order[$1.severity]!, -$1.weight * $1.confidence, $1.rule)
-            return a < b
+        func rank(_ f: Finding) -> (Int, Double, String) {
+            let chosen = f.metric != nil && f.metric == settings.goal?.kind.metric
+            return (order[f.severity]!, -min(3, f.weight) * f.confidence * (chosen ? 1.5 : 1), f.rule)
         }
+        found.sort { rank($0) < rank($1) }
+        // Suggest something new rather than last session's drill, and nothing twice.
+        var used = Set(past.first?.insights.compactMap(\.drill?.name) ?? [])
         return found.prefix(configuration.maximumInsights).map { finding in
-            CoachingInsight(id: Self.stableID(session.id, finding.rule), ruleID: finding.rule, severity: finding.severity,
-                            title: finding.title, explanation: finding.explanation, evidence: finding.evidence,
-                            drill: finding.drill, metric: finding.metric, confidence: min(1, finding.confidence))
+            let suited = finding.drills.filter { $0.strokes?.contains(club.stroke) ?? true }
+            let drill = suited.first { !used.contains($0.name) } ?? suited.first
+            if let drill { used.insert(drill.name) }
+            return CoachingInsight(id: Self.stableID(session.id, finding.rule), ruleID: finding.rule, severity: finding.severity,
+                                   title: finding.title, explanation: finding.explanation, evidence: finding.evidence,
+                                   drill: drill, metric: finding.metric, confidence: min(1, finding.confidence))
         }
     }
-
-    public var drills: [Drill] { [.countedTempo, .brushThrough, .sameSwingThree, .lowAndSlow, .flowingStart, .pauseAtTop, .watchTheSpot, .beltBuckle, .stepThrough, .halfSpeedPath] }
 
     // MARK: Rules
 
     private func tempoTarget(_ data: Data, _ targets: SwingTargets) -> [Finding] {
         guard let s = data.series(.tempoRatio, atLeast: configuration.minimumSwings), targets.tempoRatio > 0 else { return [] }
         let difference = s.mean - targets.tempoRatio
-        let evidence = "Tempo averaged \(ratio(s.mean)) over \(s.count) swings. Your target is \(ratio(targets.tempoRatio))."
+        let evidence = "Tempo averaged \(ratio(s.mean)) over \(s.count) \(data.noun). Your target is \(ratio(targets.tempoRatio)).\(data.usualNote(.tempoRatio))"
         // The average has to be outside the tolerance by more than its own uncertainty.
         if abs(difference) <= targets.tempoTolerance {
             return [Finding(rule: "tempo.onTarget", severity: .positive, weight: 1, title: "Tempo on target",
@@ -81,24 +120,24 @@ public struct CoachingEngine: Coaching {
         return difference < 0
             ? [Finding(rule: "tempo.quick", severity: .attention, weight: weight, title: "Give the backswing more time",
                        explanation: "Your backswing is short in time compared with your downswing.",
-                       evidence: evidence, drill: .countedTempo, metric: .tempoRatio, confidence: s.confidence)]
+                       evidence: evidence, drills: [.countedTempo, .humOneNote, .waistHighRhythm, .feetTogether, .metronomePutts], metric: .tempoRatio, confidence: s.confidence)]
             : [Finding(rule: "tempo.slow", severity: .attention, weight: weight, title: "Swing through with more intent",
                        explanation: "Your backswing is long in time compared with your downswing.",
-                       evidence: evidence, drill: .brushThrough, metric: .tempoRatio, confidence: s.confidence)]
+                       evidence: evidence, drills: [.brushThrough, .finishLow, .metronomePutts, .humOneNote], metric: .tempoRatio, confidence: s.confidence)]
     }
 
     private func tempoConsistency(_ data: Data) -> [Finding] {
         guard let s = data.series(.tempoRatio, atLeast: configuration.minimumSwingsForSpread), s.mean > 0 else { return [] }
         let variation = s.deviation / s.mean
-        let evidence = "Tempo ranged from \(ratio(s.minimum)) to \(ratio(s.maximum)) over \(s.count) swings, a typical variation of \(percent(variation))."
+        let evidence = "Tempo ranged from \(ratio(s.minimum)) to \(ratio(s.maximum)) over \(s.count) \(data.noun), a typical variation of \(percent(variation))."
         if variation >= configuration.variableTempo {
-            return [Finding(rule: "tempo.variable", severity: .attention, weight: 0.8 * variation / configuration.variableTempo,
+            return [Finding(rule: "tempo.variable", isSpread: true, severity: .attention, weight: 0.8 * variation / configuration.variableTempo,
                             title: "Repeat one tempo",
                             explanation: "The timing of your swing changes noticeably from one swing to the next.",
-                            evidence: evidence, drill: .sameSwingThree, metric: .tempoRatio, confidence: s.confidence)]
+                            evidence: evidence, drills: [.metronomePutts, .sameSwingThree, .speedLadder, .waistHighRhythm, .feetTogether], metric: .tempoRatio, confidence: s.confidence)]
         }
         guard variation <= configuration.steadyTempo else { return [] }
-        return [Finding(rule: "tempo.steady", severity: .positive, weight: 1.2, title: "Repeatable tempo",
+        return [Finding(rule: "tempo.steady", isSpread: true, severity: .positive, weight: 1.2, title: "Repeatable tempo",
                         explanation: "Your swing timing barely changed between swings.",
                         evidence: evidence, metric: .tempoRatio, confidence: s.confidence)]
     }
@@ -108,15 +147,15 @@ public struct CoachingEngine: Coaching {
         let relative = s.mean / targets.backswingDuration - 1
         guard abs(relative) > configuration.backswingTolerance,
               abs(s.mean - targets.backswingDuration) > 2 * s.standardError else { return [] }
-        let evidence = "Your backswing averaged \(seconds(s.mean)) over \(s.count) swings. Your target is \(seconds(targets.backswingDuration))."
+        let evidence = "Your backswing averaged \(seconds(s.mean)) over \(s.count) \(data.noun). Your target is \(seconds(targets.backswingDuration)).\(data.usualNote(.backswingDuration))"
         let weight = 0.9 * abs(relative) / configuration.backswingTolerance
         return relative < 0
             ? [Finding(rule: "backswing.rushed", severity: .attention, weight: weight, title: "Slow the takeaway",
                        explanation: "The club is reaching the top sooner than you planned.",
-                       evidence: evidence, drill: .lowAndSlow, metric: .backswingDuration, confidence: s.confidence)]
+                       evidence: evidence, drills: [.lowAndSlow, .countedTempo, .feetTogether, .metronomePutts], metric: .backswingDuration, confidence: s.confidence)]
             : [Finding(rule: "backswing.slow", severity: .info, weight: weight, title: "Keep the backswing moving",
                        explanation: "The club is taking longer to reach the top than you planned.",
-                       evidence: evidence, drill: .flowingStart, metric: .backswingDuration, confidence: s.confidence)]
+                       evidence: evidence, drills: [.flowingStart, .humOneNote, .metronomePutts], metric: .backswingDuration, confidence: s.confidence)]
     }
 
     /// Time from the reversal until the downswing reaches a fifth of its peak rate.
@@ -128,89 +167,158 @@ public struct CoachingEngine: Coaching {
         return [Finding(rule: "transition.abrupt", severity: .info, weight: configuration.abruptTransition / max(s.mean, 0.01),
                         title: "Let the change of direction settle",
                         explanation: "Your hands speed up almost immediately after they change direction at the top.",
-                        evidence: "Your downswing was under way \(milliseconds(s.mean)) after the top on average, over \(s.count) swings.",
-                        drill: .pauseAtTop, metric: .tempoRatio, confidence: 0.7 * s.confidence)]
+                        evidence: "Your downswing was under way \(milliseconds(s.mean)) after the top on average, over \(s.count) \(data.noun).",
+                        drills: [.pauseAtTop, .humOneNote], metric: .tempoRatio, confidence: 0.7 * s.confidence)]
     }
 
     private func head(_ data: Data, _ targets: SwingTargets) -> [Finding] {
         guard let limit = targets.maxHeadRotationDegrees,
-              let s = data.series(.headPeakRotationAtImpact, atLeast: configuration.minimumSwings),
-              s.mean - s.standardError > limit else { return [] }
+              let s = data.series(.headPeakRotationAtImpact, atLeast: configuration.minimumSwings) else { return [] }
+        if s.mean + s.standardError < 0.5 * limit {
+            return [Finding(rule: "head.quiet", severity: .positive, weight: 0.8, title: "A quiet head",
+                            explanation: "Your head had turned very little from address by estimated impact.",
+                            evidence: "Head rotation at estimated impact averaged \(degrees(s.mean)) over \(s.count) \(data.noun). Your limit is \(degrees(limit)).",
+                            metric: .headPeakRotationAtImpact, confidence: s.confidence)]
+        }
+        guard s.mean - s.standardError > limit else { return [] }
         return [Finding(rule: "head.rotation", severity: .attention, weight: s.mean / max(limit, 1),
                         title: "Keep your head quieter through impact",
                         explanation: "Your head has turned away from its address position by the time you reach the ball. This is head rotation, not head position.",
-                        evidence: "Head rotation at estimated impact averaged \(degrees(s.mean)) over \(s.count) swings. Your limit is \(degrees(limit)).",
-                        drill: .watchTheSpot, metric: .headPeakRotationAtImpact, confidence: s.confidence)]
+                        evidence: "Head rotation at estimated impact averaged \(degrees(s.mean)) over \(s.count) \(data.noun). Your limit is \(degrees(limit)).\(data.usualNote(.headPeakRotationAtImpact))",
+                        drills: [.watchTheSpot, .shadowTee, .listenForIt], metric: .headPeakRotationAtImpact, confidence: s.confidence)]
     }
 
     private func hips(_ data: Data, _ targets: SwingTargets) -> [Finding] {
-        guard let target = targets.hipTurnDegrees, target > 0,
-              let s = data.series(.hipTurnBackswing, atLeast: configuration.minimumSwings),
-              s.mean + s.standardError < 0.75 * target else { return [] }
-        return [Finding(rule: "hip.turn", severity: .attention, weight: 0.7 * target / max(s.mean, target / 4),
-                        title: "Turn your hips more going back",
-                        explanation: "Your hips are turning less in the backswing than your target. The phone moves with your clothing, so treat this as an estimate.",
-                        evidence: "Hip turn averaged \(degrees(s.mean)) over \(s.count) swings. Your target is \(degrees(target)).",
-                        drill: .beltBuckle, metric: .hipTurnBackswing, confidence: s.confidence)]
+        var found: [Finding] = []
+        if let target = targets.hipTurnDegrees, target > 0,
+           let s = data.series(.hipTurnBackswing, atLeast: configuration.minimumSwings), s.mean + s.standardError < 0.75 * target {
+            found.append(Finding(rule: "hip.turn", severity: .attention, weight: 0.7 * target / max(s.mean, target / 4),
+                                 title: "Turn your hips more going back",
+                                 explanation: "Your hips are turning less in the backswing than your target. The phone moves with your clothing, so treat this as an estimate.",
+                                 evidence: "Hip turn averaged \(degrees(s.mean)) over \(s.count) \(data.noun). Your target is \(degrees(target)).\(data.usualNote(.hipTurnBackswing))",
+                                 drills: [.beltBuckle, .wallTurn], metric: .hipTurnBackswing, confidence: s.confidence))
+        }
+        if data.stroke == .full, let s = data.series(.hipTurnAtImpact, atLeast: configuration.minimumSwings),
+           s.mean + 2 * s.standardError < -configuration.closedHipsDegrees {
+            found.append(Finding(rule: "hip.closedAtImpact", severity: .info, weight: abs(s.mean) / 10,
+                                 title: "Hips not back to square at impact",
+                                 explanation: "Your hips were still turned away from the target, compared with address, when you reached the ball. This is an estimate from the phone.",
+                                 evidence: "At estimated impact your hips were \(degrees(abs(s.mean))) short of their address position on average, over \(s.count) \(data.noun).",
+                                 drills: [.heelPlant, .stepThrough, .pumpTwice], metric: .hipTurnAtImpact, confidence: s.confidence))
+        }
+        return found
     }
 
     private func sequence(_ data: Data) -> [Finding] {
-        guard let s = data.series(.hipToWristLag, atLeast: configuration.minimumSwingsForSpread) else { return [] }
+        // In chips and putts the hips hardly have a fastest moment.
+        guard !data.stroke.needsWristSensor,
+              let s = data.series(.hipToWristLag, atLeast: configuration.minimumSwingsForSpread) else { return [] }
         // Clock error shifts every swing alike, so averaging does not remove it.
         let clock = data.swings.filter { $0.metric(.hipToWristLag) != nil }.map { swing in
             swing.quality.reduce(0) { $0 + $1.clockUncertainty * $1.clockUncertainty }.squareRoot()
         }.max() ?? 0
         let margin = 1000 * clock + s.standardError
-        let evidence = "Hip rotation peaked \(milliseconds(abs(s.mean) / 1000)) \(s.mean >= 0 ? "before" : "after") wrist rotation on average, over \(s.count) swings. Sensor clocks agree to about \(milliseconds(clock))."
+        let evidence = "Hip rotation peaked \(milliseconds(abs(s.mean) / 1000)) \(s.mean >= 0 ? "before" : "after") wrist rotation on average, over \(s.count) \(data.noun). Sensor clocks agree to about \(milliseconds(clock))."
         if s.mean < -margin {
             return [Finding(rule: "sequence.wristFirst", severity: .attention, weight: 1.2, title: "Start down with your hips",
                             explanation: "Your wrist reached its fastest rotation before your hips did.",
-                            evidence: evidence, drill: .stepThrough, metric: .hipToWristLag, confidence: s.confidence)]
+                            evidence: evidence, drills: [.stepThrough, .heelPlant, .pumpTwice], metric: .hipToWristLag, confidence: s.confidence)]
         }
-        guard s.mean > margin else { return [] }
+        // Leading by less than usual is the more useful thing to say.
+        guard s.mean > margin, data.usual[.hipToWristLag]?.levelChange != -1 else { return [] }
         return [Finding(rule: "sequence.hipsFirst", severity: .positive, weight: 0.9, title: "Hips are leading",
                         explanation: "Your hips reach their fastest rotation before your wrist does.",
                         evidence: evidence, metric: .hipToWristLag, confidence: s.confidence)]
     }
 
     private func plane(_ data: Data) -> [Finding] {
-        guard let s = data.series(.swingPlaneAngle, atLeast: configuration.minimumSwingsForSpread),
-              s.deviation > configuration.variablePlaneDegrees else { return [] }
-        return [Finding(rule: "plane.variable", severity: .attention, weight: 0.7 * s.deviation / configuration.variablePlaneDegrees,
-                        title: "Groove one swing path",
-                        explanation: "The tilt of your downswing changes from swing to swing.",
-                        evidence: "Hand plane angle ranged from \(degrees(s.minimum)) to \(degrees(s.maximum)) over \(s.count) swings, a typical variation of \(degrees(s.deviation)).",
-                        drill: .halfSpeedPath, metric: .swingPlaneAngle, confidence: s.confidence)]
+        guard data.stroke != .putt, let s = data.series(.swingPlaneAngle, atLeast: configuration.minimumSwingsForSpread) else { return [] }
+        let evidence = "Hand plane angle ranged from \(degrees(s.minimum)) to \(degrees(s.maximum)) over \(s.count) \(data.noun), a typical variation of \(degrees(s.deviation))."
+        if s.deviation > configuration.variablePlaneDegrees {
+            return [Finding(rule: "plane.variable", isSpread: true, severity: .attention,
+                            weight: 0.7 * s.deviation / configuration.variablePlaneDegrees, title: "Groove one swing path",
+                            explanation: "The tilt of your downswing changes from swing to swing.",
+                            evidence: evidence, drills: [.halfSpeedPath, .windowCheck, .headcoverLane, .buttonsTogether],
+                            metric: .swingPlaneAngle, confidence: s.confidence)]
+        }
+        guard s.deviation < configuration.steadyPlaneDegrees else { return [] }
+        return [Finding(rule: "plane.steady", isSpread: true, severity: .positive, weight: 0.8, title: "One plane, again and again",
+                        explanation: "Your hands came down on nearly the same tilt every time.",
+                        evidence: evidence, metric: .swingPlaneAngle, confidence: s.confidence)]
     }
 
+    private func wrist(_ data: Data) -> [Finding] {
+        guard !data.stroke.needsWristSensor,
+              let s = data.series(.wristRotationAtImpact, atLeast: configuration.minimumSwingsForSpread),
+              s.deviation > configuration.variableRollDegrees else { return [] }
+        return [Finding(rule: "wrist.variableRoll", isSpread: true, severity: .info, weight: 0.7 * s.deviation / configuration.variableRollDegrees,
+                        title: "Forearm roll changes at impact",
+                        explanation: "Your forearm was rolled to different angles when you reached the ball. This is the forearm, not the clubface.",
+                        evidence: "Forearm roll at estimated impact ranged from \(degrees(s.minimum)) to \(degrees(s.maximum)) over \(s.count) \(data.noun), a typical variation of \(degrees(s.deviation)).",
+                        drills: [.toeCheck, .splitHands], metric: .wristRotationAtImpact, confidence: s.confidence)]
+    }
+
+    /// Putts, chips and pitches: length through against length back, and repeatable pace.
+    private func shortStrokes(_ data: Data) -> [Finding] {
+        guard data.stroke != .full else { return [] }
+        var found: [Finding] = []
+        let limit = data.stroke == .putt ? configuration.shortPuttBalance : configuration.shortStrokeBalance
+        if let s = data.series(.strokeBalance, atLeast: configuration.minimumSwings), s.mean + 2 * s.standardError < limit {
+            found.append(Finding(rule: "short.follow", severity: .attention, weight: limit / max(s.mean, 0.2),
+                                 title: "Let the stroke run through",
+                                 explanation: "Your stroke moved clearly less after the ball than before it.",
+                                 evidence: "For every 10° of rotation going back there were \(degrees(10 * s.mean)) going through, averaged over \(s.count) \(data.noun).",
+                                 drills: [.coinPendulum, .finishLow], metric: .strokeBalance, confidence: s.confidence))
+        }
+        if let s = data.series(.peakWristAngularVelocity, atLeast: configuration.minimumSwingsForSpread), s.mean > 0,
+           s.deviation / s.mean > configuration.variablePace {
+            found.append(Finding(rule: "short.pace", isSpread: true, severity: .info, weight: 0.6 * s.deviation / s.mean / configuration.variablePace,
+                                 title: "Your pace varied",
+                                 explanation: "The speed of your stroke changed from one to the next. That is expected if you played to different distances. If you did not, work on one length.",
+                                 evidence: "Peak wrist rotation ranged from \(rate(s.minimum)) to \(rate(s.maximum)) over \(s.count) \(data.noun), a typical variation of \(percent(s.deviation / s.mean)).",
+                                 drills: [.puttingLadder, .threeLengths, .towelTarget], metric: .peakWristAngularVelocity, confidence: s.confidence))
+        }
+        return found
+    }
+
+    /// Early swings against late ones.
     private func fatigue(_ data: Data) -> [Finding] {
-        let values = data.values(.peakWristAngularVelocity)
-        guard values.count >= configuration.minimumSwingsForFatigue else { return [] }
-        let third = values.count / 3
-        guard let early = Series(Array(values.prefix(third))), let late = Series(Array(values.suffix(third))), early.mean > 0 else { return [] }
-        let drop = 1 - late.mean / early.mean
-        let error = hypot(early.standardError, late.standardError)
-        guard drop > configuration.fatigueSpeedDrop, early.mean - late.mean > 2 * error else { return [] }
-        return [Finding(rule: "session.fatigue", severity: .info, weight: drop / configuration.fatigueSpeedDrop,
-                        title: "Your swing slowed during the session",
-                        explanation: "Late swings were slower than early ones, which can be a sign of tiredness. A break or a shorter session may help.",
-                        evidence: "Peak wrist rotation fell from \(Int(early.mean.rounded()))°/s in the first \(third) swings to \(Int(late.mean.rounded()))°/s in the last \(third), down \(percent(drop)).",
-                        metric: .peakWristAngularVelocity, confidence: min(early.confidence, late.confidence))]
+        var found: [Finding] = []
+        let speeds = data.values(.peakWristAngularVelocity), third = speeds.count / 3
+        if speeds.count >= configuration.minimumSwingsForFatigue, let early = Series(Array(speeds.prefix(third))),
+           let late = Series(Array(speeds.suffix(third))), early.mean > 0 {
+            let drop = 1 - late.mean / early.mean
+            if drop > configuration.fatigueSpeedDrop, early.mean - late.mean > 2 * hypot(early.standardError, late.standardError) {
+                found.append(Finding(rule: "session.fatigue", severity: .info, weight: drop / configuration.fatigueSpeedDrop,
+                                     title: "Your swing slowed during the session",
+                                     explanation: "Late swings were slower than early ones, which can be a sign of tiredness. A break or a shorter session may help.",
+                                     evidence: "Peak wrist rotation fell from \(rate(early.mean)) in the first \(third) \(data.noun) to \(rate(late.mean)) in the last \(third), down \(percent(drop)).",
+                                     drills: [.freshStart], metric: .peakWristAngularVelocity, confidence: min(early.confidence, late.confidence)))
+            }
+        }
+        let tempos = data.values(.tempoRatio), half = tempos.count / 2
+        if half >= configuration.minimumSwingsPerHalf, let early = Series(Array(tempos.prefix(half))), let late = Series(Array(tempos.suffix(half))) {
+            let change = spreadChange(SessionSpread(late), variance: early.deviation * early.deviation, freedom: half - 1)
+            let evidence = "Tempo typically varied by \(plainRatio(early.deviation)) in the first \(half) \(data.noun) and by \(plainRatio(late.deviation)) in the last \(half)."
+            if change > 0 {
+                found.append(Finding(rule: "session.looser", isSpread: true, severity: .info, weight: 1, title: "Your rhythm loosened late on",
+                                     explanation: "Your timing was less repeatable in the second half. Shorter groups with a rest between them may help.",
+                                     evidence: evidence, drills: [.freshStart, .sameSwingThree], metric: .tempoRatio,
+                                     confidence: min(early.confidence, late.confidence)))
+            } else if change < 0 {
+                found.append(Finding(rule: "session.settled", isSpread: true, severity: .positive, weight: 1, title: "You settled in",
+                                     explanation: "Your timing became more repeatable as the session went on.",
+                                     evidence: evidence, metric: .tempoRatio, confidence: min(early.confidence, late.confidence)))
+            }
+        }
+        return found
     }
 
-    private func progress(_ data: Data, session: SessionRecord, history: [SessionRecord], club: Club,
-                          targets: SwingTargets) -> [Finding] {
-        let needed = configuration.minimumSwingsForSpread
-        guard let now = data.series(.tempoRatio, atLeast: needed) else { return [] }
-        // Simulated and real sessions are never compared.
-        let past = history.lazy
-            .filter { $0.id != session.id && $0.isSimulated == session.isSimulated && $0.startDate < session.startDate }
-            .compactMap { record -> Double? in
-                let swings = record.swings.filter { !$0.isPracticeSwing && $0.club == club }
-                return Data(swings: swings, minimum: configuration.minimumMetricConfidence)
-                    .series(.tempoRatio, atLeast: needed)?.mean
-            }.prefix(5)
-        let means = Array(past)
+    private func progress(_ data: Data, earlier: [[SwingRecord]], club: Club, targets: SwingTargets) -> [Finding] {
+        guard let now = data.series(.tempoRatio, atLeast: configuration.minimumSwingsForSpread) else { return [] }
+        let means = Array(earlier.compactMap {
+            Series($0.values(.tempoRatio, minimum: configuration.minimumMetricConfidence), atLeast: configuration.minimumSwingsForSpread)?.mean
+        }.prefix(usualConfiguration.maximumSessions))
         guard means.count >= configuration.minimumHistorySessions, let before = Series(means.map { ($0, 1) }) else { return [] }
         let oldError = means.map { abs($0 - targets.tempoRatio) }.reduce(0, +) / Double(means.count)
         let newError = abs(now.mean - targets.tempoRatio)
@@ -223,7 +331,71 @@ public struct CoachingEngine: Coaching {
                        evidence: evidence, metric: .tempoRatio, confidence: now.confidence)]
             : [Finding(rule: "history.tempoFurther", severity: .info, weight: 1, title: "Tempo moved away from your target",
                        explanation: "This session was further from your target than your recent ones.",
-                       evidence: evidence, drill: .countedTempo, metric: .tempoRatio, confidence: now.confidence)]
+                       evidence: evidence, drills: [.countedTempo, .humOneNote, .waistHighRhythm, .feetTogether, .metronomePutts], metric: .tempoRatio, confidence: now.confidence)]
+    }
+
+    /// Tempo in each club against that club's own target.
+    private func clubs(_ swings: [SwingRecord], main: Club, settings: UserSettings) -> [Finding] {
+        let series = Dictionary(grouping: swings, by: \.club).compactMap { club, swings -> (club: Club, tempo: Series, miss: Double)? in
+            guard club.stroke == main.stroke, let s = Series(swings.values(.tempoRatio, minimum: configuration.minimumMetricConfidence),
+                                                             atLeast: configuration.minimumSwingsForSpread) else { return nil }
+            return (club, s, s.mean - settings.targets(for: club).tempoRatio)
+        }.sorted { ($0.miss, $0.club.rawValue) < ($1.miss, $1.club.rawValue) }
+        guard series.count >= 2, let low = series.first, let high = series.last else { return [] }
+        let difference = high.miss - low.miss, error = hypot(low.tempo.standardError, high.tempo.standardError)
+        let confidence = min(low.tempo.confidence, high.tempo.confidence)
+        let evidence = [low, high].map {
+            "\($0.club.displayName): \(ratio($0.tempo.mean)) over \($0.tempo.count) swings, target \(ratio(settings.targets(for: $0.club).tempoRatio))."
+        }.joined(separator: " ")
+        if difference > max(configuration.clubTempoDifference, 2 * error) {
+            return [Finding(rule: "clubs.tempo", severity: .info, weight: difference / configuration.clubTempoDifference,
+                            title: "Your rhythm changes with the club",
+                            explanation: "You swung these two clubs to clearly different rhythms. The other notes are about your \(Self.noun(main)).",
+                            evidence: evidence, drills: [.clubRotation, .humOneNote], metric: .tempoRatio, confidence: confidence)]
+        }
+        guard difference + error < 0.5 * configuration.clubTempoDifference else { return [] }
+        return [Finding(rule: "clubs.steady", severity: .positive, weight: 1.1, title: "One rhythm for every club",
+                        explanation: "Your tempo carried over from club to club. The other notes are about your \(Self.noun(main)).",
+                        evidence: evidence, metric: .tempoRatio, confidence: confidence)]
+    }
+
+    /// Changes from the golfer's own usual ranges, unless a rule above already covers that side of the metric.
+    private func usualChanges(_ data: Data, besides found: [Finding]) -> [Finding] {
+        let changes = UsualRule.all.compactMap { rule -> Finding? in
+            guard rule.strokes?.contains(data.stroke) ?? true, let u = data.usual[rule.metric],
+                  u.range.sessionCount >= usualConfiguration.minimumSessionsForChange, let latest = u.range.latest,
+                  rule.change == (rule.change.isSpread ? UsualRule.Change(spread: u.spreadChange) : UsualRule.Change(level: u.levelChange)),
+                  !found.contains(where: { $0.metric == rule.metric && $0.isSpread == rule.change.isSpread }),
+                  let s = data.series(rule.metric, atLeast: usualConfiguration.minimumSwings) else { return nil }
+            let format = rule.metric.formatted, name = rule.metric.displayName, sessions = u.range.sessionCount
+            let evidence = rule.change.isSpread
+                ? "\(name) typically varied by \(spread(rule.metric, u.latestSpread ?? 0)) over \(s.count) \(data.noun), compared with \(spread(rule.metric, u.usualSpread)) in your last \(sessions) sessions."
+                : "\(name) averaged \(format(latest)) over \(s.count) \(data.noun). Your usual range is \(format(u.range.low)) to \(format(u.range.high)), from \(sessions) sessions."
+            return Finding(rule: "usual.\(rule.metric.rawValue).\(rule.change.rawValue)", isSpread: rule.change.isSpread, severity: rule.severity,
+                           weight: rule.change.isSpread ? 0.9 : 0.8 * u.distance, title: rule.title, explanation: rule.explanation,
+                           evidence: evidence, drills: rule.drills, metric: rule.metric, confidence: 0.9 * s.confidence)
+        }
+        let ranked = changes.sorted { a, b in
+            let first = (a.severity == .attention ? 1 : 0, a.weight * a.confidence)
+            return first > (b.severity == .attention ? 1 : 0, b.weight * b.confidence)
+        }
+        return Array(ranked.prefix(configuration.maximumUsualChanges))
+    }
+
+    /// Nothing to work on and nothing different: say so, and suggest keeping the rhythm.
+    private func unchanged(_ data: Data) -> [Finding] {
+        let compared = data.usual.values.filter { $0.range.latest != nil }
+        let others = compared.filter { $0.range.kind != .tempoRatio }
+        // With many measurements, chance alone puts one outside its range now and then.
+        let outside = others.count { $0.range.trend == .drifting }
+        guard compared.count >= configuration.minimumUnchangedMetrics,
+              Double(outside) <= configuration.unchangedAllowance * Double(others.count),
+              data.usual[.tempoRatio]?.range.trend != .drifting, let tempo = data.usual[.tempoRatio]?.range, let latest = tempo.latest,
+              let s = data.series(.tempoRatio, atLeast: configuration.minimumSwings) else { return [] }
+        return [Finding(rule: "usual.unchanged", severity: .positive, weight: 3, title: "Just like your recent sessions",
+                        explanation: "This session measured much like your usual swing, with nothing that needs work first. Keep the rhythm fresh with a simple drill.",
+                        evidence: "Tempo averaged \(ratio(latest)), inside your usual \(ratio(tempo.low)) to \(ratio(tempo.high)). Of \(others.count) other measurements, \(others.count - outside) were normal for you too.",
+                        drills: [.metronomePutts, .humOneNote, .sameSwingThree], metric: .tempoRatio, confidence: s.confidence)]
     }
 
     private func dataQuality(_ swings: [SwingRecord]) -> [Finding] {
@@ -258,11 +430,13 @@ public struct CoachingEngine: Coaching {
 
     // MARK: Support
 
-    private func mainClub(_ swings: [SwingRecord], preferred: Club) -> Club? {
-        let counts = Dictionary(grouping: swings, by: \.club).mapValues(\.count)
-        return counts.max { a, b in
-            (a.value, a.key == preferred ? 1 : 0, b.key.rawValue) < (b.value, b.key == preferred ? 1 : 0, a.key.rawValue)
-        }?.key
+    private static func noun(_ club: Club) -> String {
+        switch club {
+        case .putter: "putts"
+        case .chip: "chips"
+        case .pitch: "pitches"
+        default: "\(club.displayName.lowercased()) swings"
+        }
     }
 
     /// FNV-1a over session and rule, so regenerating insights keeps their identity.
@@ -282,16 +456,22 @@ private func ratio(_ x: Double) -> String { MetricKind.tempoRatio.formatted(x) }
 private func seconds(_ x: Double) -> String { MetricKind.swingDuration.formatted(x) }
 private func degrees(_ x: Double) -> String { MetricKind.hipTurnBackswing.formatted(x) }
 private func milliseconds(_ x: TimeInterval) -> String { MetricKind.hipToWristLag.formatted(x * 1000) }
+private func rate(_ x: Double) -> String { MetricKind.peakWristAngularVelocity.formatted(x) }
+/// A tempo difference, without the ": 1".
+private func plainRatio(_ x: Double) -> String { String(format: "%.2f", x) }
+private func spread(_ kind: MetricKind, _ x: Double) -> String { kind.unit == .ratio ? plainRatio(x) : kind.formatted(x) }
 private func percent(_ x: Double) -> String { String(format: "%.0f%%", x * 100) }
 
 private struct Finding {
     var rule: String
+    /// About swing-to-swing variation rather than the average.
+    var isSpread = false
     var severity: CoachingInsight.Severity
     var weight: Double
     var title: String
     var explanation: String
     var evidence: String
-    var drill: Drill?
+    var drills: [Drill] = []
     var metric: MetricKind?
     var confidence: Double
 }
@@ -301,79 +481,122 @@ private struct Series {
     var mean, deviation, minimum, maximum, confidence: Double
     var standardError: Double { deviation / Double(count).squareRoot() }
 
-    init?(_ values: [(value: Double, confidence: Double)]) {
-        guard let s = MetricStatistics(values.map(\.value)) else { return nil }
+    init?(_ values: [(value: Double, confidence: Double)], atLeast needed: Int = 1) {
+        guard values.count >= needed, let s = MetricStatistics(values.map(\.value)) else { return nil }
         count = s.count; mean = s.mean; deviation = s.standardDeviation; minimum = s.minimum; maximum = s.maximum
         // Few swings lower confidence: 3 → 0.8, 10+ → 1.
         confidence = values.map(\.confidence).reduce(0, +) / Double(values.count) * min(1, 0.7 + 0.03 * Double(values.count))
     }
 }
 
-private struct Data {
-    var swings: [SwingRecord]
-    var minimum: Double
-
-    func values(_ kind: MetricKind) -> [(value: Double, confidence: Double)] {
-        swings.compactMap { $0.metric(kind) }
-            .filter { $0.confidence >= minimum && $0.value.isFinite }
-            .map { ($0.value, $0.confidence) }
-    }
-
-    func series(_ kind: MetricKind, atLeast count: Int) -> Series? {
-        let v = values(kind)
-        return v.count >= count ? Series(v) : nil
+private extension SessionSpread {
+    init(_ s: Series) {
+        count = s.count; mean = s.mean; freedom = s.count - 1
+        squares = s.deviation * s.deviation * Double(freedom)
     }
 }
 
-private extension Drill {
-    static let countedTempo = Drill(name: "Count it out", steps: [
-        "Take a mid-length club and stand at address without a ball.",
-        "Say \"one, two, three\" evenly as the club goes back, reaching the top on three.",
-        "Say \"one\" as the club passes where the ball would be.",
-        "Repeat five times, then hit three balls with the same count."])
-    static let brushThrough = Drill(name: "Brush and go", steps: [
-        "Without a ball, make a normal backswing and brush the grass on the way through.",
-        "Listen for the club: the loudest sound should come at or after the ball position.",
-        "Make five swings, each reaching a full, balanced finish.",
-        "Hit three balls while listening for the same sound."])
-    static let sameSwingThree = Drill(name: "Three the same", steps: [
-        "Pick one club and one target.",
-        "Start the app's metronome at your target tempo and make three swings to it without a ball.",
-        "Hit three balls in a row without changing speed.",
-        "If tempo on any of the three stands out, begin the set again."])
-    static let lowAndSlow = Drill(name: "Low for a foot", steps: [
-        "Place a tee about 30 cm behind the ball, just inside your target line.",
-        "Start back so the clubhead brushes over the tee before it rises.",
-        "Let your chest and arms move away together.",
-        "Repeat eight times, hitting a ball on every second swing."])
-    static let flowingStart = Drill(name: "Rolling start", steps: [
-        "Without a ball, hold the club a little past the ball position, toward the target.",
-        "Swing back from there in one motion without stopping at the ball position.",
-        "Continue to the top and swing through.",
-        "Repeat five times, then keep that flow from a normal address."])
-    static let pauseAtTop = Drill(name: "Pause and go", steps: [
-        "Swing to the top at half speed.",
-        "Hold for a full second and feel the weight on your trail foot.",
-        "Move your weight toward the target, then let your arms follow.",
-        "Do five with the pause and five where you only imagine it."])
-    static let watchTheSpot = Drill(name: "See the spot", steps: [
-        "Put a coin or leaf where the ball would be.",
-        "Make half swings and keep your eyes on it until your trail shoulder passes under your chin.",
-        "Say what you saw before looking up.",
-        "Build up to full swings over ten repetitions."])
-    static let beltBuckle = Drill(name: "Turn the buckle", steps: [
-        "Cross your arms over your chest and take your address posture.",
-        "Turn until your belt buckle points well away from the target, with your trail knee softly bent.",
-        "Turn back through until the buckle faces the target.",
-        "Repeat ten times slowly, then swing a club with the same turn. Stop if your back or hips hurt."])
-    static let stepThrough = Drill(name: "Step into it", steps: [
-        "Without a ball, stand with your feet together and the club at address.",
-        "Swing back, and as the club nears the top step your lead foot toward the target.",
-        "Let the step pull your hips around before your arms swing down.",
-        "Repeat eight times, then hit balls from a normal stance with the same feeling."])
-    static let halfSpeedPath = Drill(name: "Half-speed path", steps: [
-        "Lay a spare club on the ground along your target line, clear of your swing.",
-        "Make five half-speed swings, matching the same path back and through.",
-        "Check that your hands finish at the same height each time.",
-        "Add speed only while the path stays the same."])
+private extension [SwingRecord] {
+    func values(_ kind: MetricKind, minimum: Double) -> [(value: Double, confidence: Double)] {
+        compactMap { $0.metric(kind) }.filter { $0.confidence >= minimum && $0.value.isFinite }.map { ($0.value, $0.confidence) }
+    }
+}
+
+/// The swings under review: one club, no practice swings.
+private struct Data {
+    var swings: [SwingRecord]
+    var minimum: Double
+    var stroke: StrokeType
+    /// "swings", or which ones when the session had several clubs.
+    var noun: String
+    var usual: [MetricKind: UsualComparison]
+
+    func values(_ kind: MetricKind) -> [(value: Double, confidence: Double)] { swings.values(kind, minimum: minimum) }
+
+    func series(_ kind: MetricKind, atLeast count: Int) -> Series? { Series(values(kind), atLeast: count) }
+
+    /// Ready to append to evidence; empty without enough history.
+    func usualNote(_ kind: MetricKind) -> String {
+        guard let r = usual[kind]?.range else { return "" }
+        return " Your usual range is \(kind.formatted(r.low)) to \(kind.formatted(r.high))."
+    }
+}
+
+/// What to say when a metric leaves the golfer's usual range.
+private struct UsualRule: Sendable {
+    enum Change: String {
+        case higher, lower, looser, tighter
+        var isSpread: Bool { self == .looser || self == .tighter }
+        init?(level: Int) { if level == 0 { return nil }; self = level > 0 ? .higher : .lower }
+        init?(spread: Int) { if spread == 0 { return nil }; self = spread > 0 ? .looser : .tighter }
+    }
+    var metric: MetricKind
+    var change: Change
+    var severity: CoachingInsight.Severity
+    var title: String
+    var explanation: String
+    var drills: [Drill]
+    /// nil = any.
+    var strokes: [StrokeType]?
+
+    init(_ metric: MetricKind, _ change: Change, _ severity: CoachingInsight.Severity, _ title: String, _ explanation: String,
+         _ drills: [Drill] = [], strokes: [StrokeType]? = nil) {
+        self.metric = metric; self.change = change; self.severity = severity; self.title = title
+        self.explanation = explanation; self.drills = drills; self.strokes = strokes
+    }
+
+    static let long: [StrokeType] = [.full, .pitch]
+
+    static let all: [UsualRule] = [
+        .init(.tempoRatio, .lower, .info, "Quicker rhythm than usual", "Your backswing took a smaller share of the swing than it normally does.",
+              [.countedTempo, .humOneNote, .metronomePutts]),
+        .init(.tempoRatio, .higher, .info, "Slower rhythm than usual", "Your backswing took a larger share of the swing than it normally does.",
+              [.brushThrough, .humOneNote, .metronomePutts]),
+        .init(.tempoRatio, .looser, .attention, "Your rhythm wandered", "Your timing changed more between swings than it normally does.",
+              [.metronomePutts, .sameSwingThree, .humOneNote]),
+        .init(.tempoRatio, .tighter, .positive, "Steadier rhythm than usual", "Your timing changed less between swings than it normally does."),
+        .init(.backswingDuration, .lower, .info, "Shorter backswing time than usual", "You reached the top sooner than you normally do.",
+              [.lowAndSlow, .countedTempo, .feetTogether, .metronomePutts]),
+        .init(.backswingDuration, .higher, .info, "Longer backswing time than usual", "You took longer to reach the top than you normally do.",
+              [.flowingStart, .metronomePutts]),
+        .init(.headPeakRotationAtImpact, .higher, .attention, "Your head turned more than usual", "By estimated impact your head was further from its address angle than it normally is.",
+              [.watchTheSpot, .shadowTee, .listenForIt]),
+        .init(.headPeakRotationAtImpact, .lower, .positive, "Quieter head than usual", "By estimated impact your head was closer to its address angle than it normally is."),
+        .init(.headPitchRange, .higher, .info, "More nodding than usual", "Your head tipped up or down more before impact than it normally does.",
+              [.shadowTee, .watchTheSpot, .listenForIt]),
+        .init(.hipTurnBackswing, .lower, .attention, "Less hip turn than usual", "Your hips turned less going back than they normally do. This is an estimate from the phone.",
+              [.beltBuckle, .wallTurn], strokes: [.full]),
+        .init(.hipTurnBackswing, .higher, .info, "More hip turn than usual", "Your hips turned further going back than they normally do. This is an estimate from the phone.", strokes: long),
+        .init(.hipTurnAtImpact, .lower, .info, "Hips less open at impact than usual", "Your hips had turned less toward the target by estimated impact than they normally have.",
+              [.heelPlant, .stepThrough, .pumpTwice], strokes: long),
+        .init(.hipTurnAtImpact, .higher, .info, "Hips more open at impact than usual", "Your hips had turned further toward the target by estimated impact than they normally have.", strokes: long),
+        .init(.hipTiltRange, .higher, .info, "More hip tilt than usual", "The phone at your hips tipped more during the swing than it normally does. Check that it sits snugly before reading much into this.",
+              [.wallTurn], strokes: [.full]),
+        .init(.hipToWristLag, .lower, .attention, "Hips lead by less than usual", "The gap between your hips and your wrist reaching their fastest rotation was smaller than it normally is.",
+              [.stepThrough, .heelPlant, .pumpTwice], strokes: long),
+        .init(.wristRotationBackswing, .higher, .info, "More forearm roll going back", "Your forearm rolled more on the way to the top than it normally does.", [.toeCheck, .forearmPutts]),
+        .init(.wristRotationBackswing, .lower, .info, "Less forearm roll going back", "Your forearm rolled less on the way to the top than it normally does.", [.toeCheck], strokes: long),
+        .init(.wristRotationAtImpact, .higher, .info, "Forearm more closed at impact", "Your forearm was rolled further toward the target side at estimated impact than it normally is. This is the forearm, not the clubface.",
+              [.toeCheck, .splitHands, .forearmPutts]),
+        .init(.wristRotationAtImpact, .lower, .info, "Forearm more open at impact", "Your forearm was rolled less toward the target side at estimated impact than it normally is. This is the forearm, not the clubface.",
+              [.splitHands, .toeCheck, .forearmPutts]),
+        .init(.swingPlaneAngle, .higher, .info, "Steeper hand plane than usual", "Your hands came down on a more upright tilt than they normally do.",
+              [.windowCheck, .halfSpeedPath, .buttonsTogether], strokes: [.full, .pitch, .chip]),
+        .init(.swingPlaneAngle, .lower, .info, "Flatter hand plane than usual", "Your hands came down on a flatter tilt than they normally do.",
+              [.windowCheck, .halfSpeedPath, .buttonsTogether], strokes: [.full, .pitch, .chip]),
+        .init(.swingPlaneAngle, .looser, .attention, "Your plane moved around", "The tilt of your downswing changed more between swings than it normally does.",
+              [.halfSpeedPath, .windowCheck, .buttonsTogether], strokes: [.full, .pitch, .chip]),
+        .init(.swingPlaneAngle, .tighter, .positive, "More repeatable plane than usual", "The tilt of your downswing changed less between swings than it normally does.",
+              strokes: [.full, .pitch, .chip]),
+        .init(.planeDeviation, .higher, .info, "A less flat path than usual", "Your hands strayed further from a single plane on the way down than they normally do.",
+              [.headcoverLane, .halfSpeedPath, .buttonsTogether, .teeGate]),
+        .init(.followThroughRotation, .lower, .info, "Shorter follow-through than usual", "Your arms swung less far after estimated impact than they normally do.",
+              [.holdFinish, .finishLow, .coinPendulum]),
+        .init(.strokeBalance, .lower, .info, "Less through for the same back", "Your stroke was shorter after the ball, relative to the backstroke, than it normally is.",
+              [.coinPendulum, .finishLow], strokes: [.pitch, .chip, .putt]),
+        .init(.peakWristAngularVelocity, .looser, .info, "Your pace changed more than usual", "Stroke speed differed more than it normally does. That is expected if you played to more distances.",
+              [.puttingLadder, .threeLengths, .towelTarget], strokes: [.pitch, .chip, .putt]),
+        .init(.peakWristAngularVelocity, .lower, .info, "Slower swing than usual", "Your wrist reached a lower peak rotation rate than it normally does. An easier session would show the same.",
+              [.freshStart, .holdFinish], strokes: [.full]),
+    ]
 }
