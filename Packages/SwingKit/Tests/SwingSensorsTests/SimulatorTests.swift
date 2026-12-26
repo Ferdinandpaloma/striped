@@ -40,6 +40,27 @@ import Testing
         #expect(!metronome.isRunning && metronome.lastBeat == nil)
     }
 
+    @Test func diagnosticsHaveUniqueLabelsWithoutHardware() async {
+        for source in HardwareSensors.makeSources() {
+            let items = await source.diagnostics()
+            #expect(!items.isEmpty && Set(items.map(\.id)).count == items.count, "\(source.source): \(items)")
+        }
+    }
+
+    @Test func countdownCuesPlay() async throws {
+        let cues = CountdownCues()
+        for cue in [CountdownCues.Cue.tick, .tick, .start] {
+            cues.play(cue, volume: 0.01)
+            try await Task.sleep(for: .milliseconds(200))
+        }
+    }
+
+    @Test func stoppingAListenerThatNeverStartedIsSafe() {
+        let listener = ShotLabelListener()
+        listener.stop()
+        listener.stop()
+    }
+
     @Test func feedbackSurvivesRapidSwings() async throws {
         let engine = FeedbackEngine()
         var settings = UserSettings()

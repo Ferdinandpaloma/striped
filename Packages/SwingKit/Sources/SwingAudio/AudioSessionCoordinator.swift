@@ -1,24 +1,42 @@
 import AVFAudio
 import Foundation
 
-/// Shares the app's one audio session between feedback and the metronome.
+/// Shares the app's one audio session between everything that plays or listens.
 ///
-/// The session is active only while something audible is playing, so other audio returns to full volume
-/// between swings. Runs off the main thread because activation can block.
+/// The session is active only while it is needed, so other audio returns to full volume between swings. Runs off
+/// the main thread because activation can block.
 actor AudioSessionCoordinator {
-    enum Client: Sendable { case feedback, metronome }
+    enum Client: Sendable { case feedback, metronome, cue, listening }
+
+    /// How the session treats other audio.
+    enum Profile: Sendable, Equatable {
+        /// Spoken results lower music while they play.
+        case duck
+        /// Plays alongside music.
+        case mix
+        /// Plays and listens. Uses the headphones' microphone when there is one: the iPhone may be in a pocket.
+        case record
+
+        /// Other audio stays lowered until the session is deactivated, so ducking is only for feedback on its own.
+        /// With the metronome or the microphone running, that could be the whole practice.
+        init(_ clients: Set<Client>) {
+            self = clients.contains(.listening) ? .record : clients == [.feedback] ? .duck : .mix
+        }
+    }
 
     static let shared = AudioSessionCoordinator()
     private var clients: Set<Client> = []
+    private var applied: Profile?
 
     func activate(_ client: Client) throws {
-        clients.insert(client)
+        let isNew = clients.insert(client).inserted
         #if os(iOS)
         do {
-            try applyCategory()
+            try apply(Profile(clients))
             try AVAudioSession.sharedInstance().setActive(true)
         } catch {
-            clients.remove(client)
+            if isNew { clients.remove(client) }
+            if !clients.isEmpty { try? apply(Profile(clients)) }
             throw error
         }
         #endif
@@ -29,17 +47,30 @@ actor AudioSessionCoordinator {
         #if os(iOS)
         if clients.isEmpty {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        } else {
-            try? applyCategory()
+        } else if applied == .record {
+            // Lets headphones return to full quality. Other changes wait, because they could interrupt what is playing.
+            try? apply(Profile(clients))
         }
         #endif
     }
 
+    /// The system audio service restarted and forgot the category.
+    func reset() { applied = nil }
+
     #if os(iOS)
-    /// Speech ducks music; metronome clicks play alongside it.
-    private func applyCategory() throws {
-        try AVAudioSession.sharedInstance().setCategory(
-            .playback, mode: .default, options: clients.contains(.feedback) ? [.duckOthers] : [.mixWithOthers])
+    private func apply(_ profile: Profile) throws {
+        guard profile != applied else { return }
+        let session = AVAudioSession.sharedInstance()
+        switch profile {
+        case .duck: try session.setCategory(.playback, mode: .default, options: [.duckOthers])
+        case .mix: try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        case .record:
+            var options: AVAudioSession.CategoryOptions = [.mixWithOthers, .allowBluetoothHFP, .allowBluetoothA2DP, .defaultToSpeaker]
+            if #available(iOS 26.0, *) { options.insert(.bluetoothHighQualityRecording) }
+            try session.setCategory(.playAndRecord, mode: .default, options: options)
+            try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
+        }
+        applied = profile
     }
     #endif
 
@@ -53,10 +84,15 @@ actor AudioSessionCoordinator {
     }
 }
 
-/// System audio events both players need, delivered on the main actor.
+/// System audio events that players and the microphone need, delivered on the main actor.
 @MainActor
 final class AudioEventObserver {
-    enum Event: Sendable { case interruptionBegan, interruptionEnded(shouldResume: Bool), outputChanged, servicesReset }
+    enum Event: Sendable {
+        case interruptionBegan, interruptionEnded(shouldResume: Bool)
+        /// Headphones went away; the system pauses players.
+        case outputLost
+        case outputAdded, servicesReset
+    }
     private var tokens: [any NSObjectProtocol] = []
 
     init(handler: @escaping @MainActor @Sendable (Event) -> Void) {
@@ -67,12 +103,17 @@ final class AudioEventObserver {
             })
         }
         #if os(iOS)
-        observe(AVAudioSession.mediaServicesWereResetNotification) { _ in .servicesReset }
+        observe(AVAudioSession.mediaServicesWereResetNotification) { _ in
+            Task { await AudioSessionCoordinator.shared.reset() }
+            return .servicesReset
+        }
         observe(AVAudioSession.routeChangeNotification) { note in
-            // The system pauses players when headphones go away.
             let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt ?? 0
-            let reason = AVAudioSession.RouteChangeReason(rawValue: raw)
-            return reason == .oldDeviceUnavailable || reason == .newDeviceAvailable ? .outputChanged : nil
+            switch AVAudioSession.RouteChangeReason(rawValue: raw) {
+            case .oldDeviceUnavailable: return .outputLost
+            case .newDeviceAvailable: return .outputAdded
+            default: return nil
+            }
         }
         observe(AVAudioSession.interruptionNotification) { note in
             guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,

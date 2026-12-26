@@ -4,23 +4,30 @@ import SwingCore
 
 /// Chime and spoken results after each swing. A new swing cuts off whatever is still being said.
 ///
+/// Speech is also cut short after `longestSpeech`, so many chosen readings cannot run into the next swing.
+///
 /// Nothing plays between cues; it never plays silence to stay alive in the background.
 @MainActor
 public final class FeedbackEngine: FeedbackDelivering {
     private struct Cue { var phrase: String?; var volume: Float }
 
+    static let longestSpeech: TimeInterval = 12
+
     private let chime = ChimePlayer()
-    private let synthesizer = AVSpeechSynthesizer()
+    private var synthesizer = AVSpeechSynthesizer()
     private let speechDelegate = SpeechDelegate()
     /// Identifies the newest cue; callbacks from older ones are ignored.
     private var generation = 0
-    private var currentUtterance: ObjectIdentifier?
+    /// Kept until the next one exists, so the two never share an identity.
+    private var currentUtterance: AVSpeechUtterance?
+    private var isSpeaking = false
+    private var speechLimit: Task<Void, Never>?
     private var observer: AudioEventObserver?
 
     public init() {
         synthesizer.delegate = speechDelegate
         speechDelegate.onEnd = { [weak self] id in
-            guard let self, id == currentUtterance else { return }
+            guard let self, isSpeaking, id == currentUtterance.map(ObjectIdentifier.init) else { return }
             finish()
         }
         observer = AudioEventObserver { [weak self] in self?.handle($0) }
@@ -60,18 +67,29 @@ public final class FeedbackEngine: FeedbackDelivering {
         let language = AVSpeechSynthesisVoice.currentLanguageCode()
         utterance.voice = AVSpeechSynthesisVoice(language: language.hasPrefix("en") ? language : "en-US")
         utterance.volume = cue.volume
-        currentUtterance = ObjectIdentifier(utterance)
+        currentUtterance = utterance
+        isSpeaking = true
         synthesizer.speak(utterance)
+        let current = generation
+        speechLimit = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.longestSpeech))
+            guard let self, !Task.isCancelled, current == generation, isSpeaking else { return }
+            // Finishing does not depend on the callback, which never comes if the speech service has stalled.
+            silence()
+            finish()
+        }
     }
 
     private func silence() {
-        currentUtterance = nil
+        isSpeaking = false
+        speechLimit?.cancel()
         Task { await chime.stop() }
         if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
     }
 
     private func finish() {
-        currentUtterance = nil
+        isSpeaking = false
+        speechLimit?.cancel()
         let current = generation
         Task {
             guard current == generation else { return }
@@ -86,12 +104,20 @@ public final class FeedbackEngine: FeedbackDelivering {
             silence()
             generation += 1
             finish()
-        case .interruptionEnded, .outputChanged:
+        case .outputLost:
+            // A result meant for headphones is not read out to everyone nearby.
+            silence()
+            generation += 1
+            finish()
+        case .interruptionEnded, .outputAdded:
             break
         case .servicesReset:
             silence()
             generation += 1
+            synthesizer = AVSpeechSynthesizer()
+            synthesizer.delegate = speechDelegate
             Task { await chime.reset() }
+            finish()
         }
     }
 }
