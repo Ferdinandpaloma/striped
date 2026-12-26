@@ -7,10 +7,14 @@ import SwingCore
 /// Definitions:
 /// - *Forearm rotation* is net roll about the sensor's X axis, with the arm swing in the hand plane removed.
 ///   On Apple Watch that axis runs along the forearm. Arm sensors must be worn with X along it too.
+/// - *Forearm roll at impact* is the twist about the same axis between the address attitude and the attitude at
+///   estimated impact, whatever the arm did in between. Positive = rolled closed for either hand. It says where the
+///   forearm is, not the clubface: grip and wrist angles are not seen.
+/// - *Through to back* is arm rotation from estimated impact to the finish over rotation from takeaway to the top.
 /// - *Follow-through rotation* is arm rotation about the dominant swing axis and ignores mounting.
 /// - *Hand plane angle* is the tilt from horizontal of the plane the hands move in during the downswing.
 /// - *Head* metrics compare orientation with address, between takeaway and estimated impact.
-/// - *Hip turn* is rotation about the vertical. In a pocket the phone follows the thigh, so it is estimated.
+/// - *Hip turn* is rotation about the vertical; at impact it is compared with address, positive = open. In a pocket the phone follows the thigh, so it is estimated.
 /// - *Hip sway* is peak low-passed horizontal acceleration. It is not a distance.
 public struct SwingAnalyzer: SwingAnalyzing {
     public struct Configuration: Sendable {
@@ -21,6 +25,8 @@ public struct SwingAnalyzer: SwingAnalyzing {
         /// Streams with less data than this over the swing produce no metrics.
         public var minimumCompleteness = 0.4
         public var maximumGap: TimeInterval = 0.25
+        /// Backswings smaller than this, in radians, give no through-to-back ratio.
+        public var minimumBalanceRotation = 0.05
         /// Watch gyroscopes clip near 2000°/s.
         public var gyroLimit = 34.0
         public init() {}
@@ -32,6 +38,7 @@ public struct SwingAnalyzer: SwingAnalyzing {
 
     public func makeDetector(source: SensorSource, club: Club, settings: UserSettings) -> any SwingDetecting {
         var c = DetectorConfiguration(source: source, stroke: club.stroke, sensitivity: settings.detectionSensitivity)
+        if let tuning = settings.detectorTuning[club.stroke.rawValue] { c.apply(tuning) }
         c.expectedVerticalTurn = settings.handedness.mirror
         return SwingDetector(source: source, configuration: c)
     }
@@ -53,11 +60,13 @@ public struct SwingAnalyzer: SwingAnalyzing {
         }
 
         var metrics = tempo(swing, stream: streams[swing.source])
+        var path: PathSketch?
         let lead: SensorSource? = context.settings.watchIsOnLeadWrist ? .watch : nil
         let wrist = [lead, .externalLeadArm, .watch, .externalTrailArm].compactMap { $0 }.first { streams[$0] != nil }
         var wristPeak: TimeInterval?, hipPeak: TimeInterval?
         if let wrist, let stream = streams[wrist] {
             metrics += wristMetrics(stream, source: wrist, timeline: t, context: context, peak: &wristPeak)
+            path = handPath(stream, swing: t)?.sketch(t)
         }
         if let head = streams[.headphones] { metrics += headMetrics(head, timeline: t) }
         if let phone = streams[.phone] {
@@ -75,7 +84,7 @@ public struct SwingAnalyzer: SwingAnalyzing {
         }
         metrics.removeAll { !$0.value.isFinite }
         let data = streams[swing.source]?.dataFactor ?? 0.4
-        return SwingAnalysis(metrics: metrics, quality: quality, confidence: min(1, swing.confidence * data))
+        return SwingAnalysis(metrics: metrics, quality: quality, confidence: min(1, swing.confidence * data), path: path)
     }
 
     // MARK: Groups
@@ -156,9 +165,16 @@ public struct SwingAnalyzer: SwingAnalyzing {
         let rollFactor = (source == .watch ? 0.85 : 0.6) * (normal == nil ? 0.6 : 1)
         add(.wristRotationBackswing, abs(stream.roll(back, planeNormal: normal)).degrees, .calculated, rollFactor)
         add(.wristRotationDownswing, abs(stream.roll(down, planeNormal: normal)).degrees, .calculated, rollFactor * (clipped ? 0.6 : 1))
+        if let roll = stream.rollFromAddress(at: t.impact) {
+            // The forearm turns fast here, so an impact estimate a few milliseconds off costs several degrees.
+            add(.wristRotationAtImpact, -context.settings.handedness.mirror * roll.degrees, .estimated,
+                0.7 * rollFactor * (clipped ? 0.6 : 1))
+        }
         let through = stream.indices(t.impact, t.finish)
         if through.count >= 3, stream.covers(t.finish) {
-            add(.followThroughRotation, abs(simd_dot(stream.rotation(through), axis)).degrees, .calculated, 0.85)
+            let rotation = abs(simd_dot(stream.rotation(through), axis)), before = abs(simd_dot(backRotation, axis))
+            add(.followThroughRotation, rotation.degrees, .calculated, 0.85)
+            if before > configuration.minimumBalanceRotation { add(.strokeBalance, rotation / before, .estimated, 0.8) }
         }
 
         // Arm radius × rotation rate is the fallback, and the only available check on the integral.
@@ -272,6 +288,8 @@ public struct SwingAnalyzer: SwingAnalyzing {
         let start = turn[0]
         add(.hipTurnBackswing, max(0, start - turn[deepest]).degrees, waist ? .calculated : .estimated)
         add(.hipTurnDownswing, max(0, last - turn[deepest]).degrees, .estimated, 0.9)
+        // The first value is measured from the address attitude, so the last one is too.
+        add(.hipTurnAtImpact, last.degrees, .estimated, 0.85)
         return output
     }
 
@@ -386,6 +404,19 @@ struct Stream {
             guard abs(shared) < 0.7 else { return total + along }
             return total + (along - shared * simd_dot(rate[i], n)) / (1 - shared * shared)
         } * Self.interval
+    }
+
+    /// Twist about the forearm since address, looking from elbow to hand, positive clockwise. nil without a live
+    /// address or when the forearm was close to level there: a watch may be worn with X toward the hand or the
+    /// elbow, and only the slope of the hanging forearm tells which.
+    func rollFromAddress(at time: TimeInterval) -> Double? {
+        guard let base = baseline, !base.isStored, covers(time) else { return nil }
+        let slope = base.attitude.act(Vector3(1, 0, 0)).z
+        guard abs(slope) > 0.25 else { return nil }
+        let position = min(Double(attitude.count - 1), max(0, (time - start) / Self.interval))
+        let i = Int(position), next = min(i + 1, attitude.count - 1)
+        let now = attitude[i].slerp(to: attitude[next], fraction: position - Double(i))
+        return (slope < 0 ? 1 : -1) * (base.attitude.inverse * now).twist(about: Vector3(1, 0, 0))
     }
 
     func peakTime(in range: Range<Int>, _ value: (Vector3) -> Double) -> TimeInterval? {

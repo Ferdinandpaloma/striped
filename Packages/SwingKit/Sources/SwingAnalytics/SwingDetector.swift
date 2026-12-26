@@ -8,6 +8,10 @@ import SwingCore
 /// fast enough to be a downswing is handed to `SwingSegmenter`, which looks back for the matching
 /// backswing. The result is held for `settleDuration`, during which vigorous motion in any
 /// direction identifies repetitive movement and discards it.
+///
+/// Movements that go back and through like a swing but fail a check are reported by `takeEvents()`, one per stretch
+/// of movement: walking gives one event, not one per step. Values and limits are in the units of
+/// `DetectorConfiguration`. Accepted swings are returned by `process(_:)` and not repeated as events.
 public struct SwingDetector: SwingDetecting {
     public let source: SensorSource
     public let configuration: DetectorConfiguration
@@ -23,6 +27,11 @@ public struct SwingDetector: SwingDetecting {
     private var pending: (swing: DetectedSwing, peak: Double, until: TimeInterval)?
     private var blockedUntil = -Double.infinity
     private var phaseEnds: TimeInterval?
+    private var events: [DetectionEvent] = []
+    /// A rejection was already reported since the sensor was last still.
+    private var hasReported = false
+    /// Events kept when nobody collects them; the oldest go first.
+    static let maximumEvents = 64
 
     /// Gyro offset learned in half-second blocks of stillness. A block counts only once the next one is also
     /// still, so the slow start of a takeaway is never mistaken for bias.
@@ -65,8 +74,24 @@ public struct SwingDetector: SwingDetecting {
     /// Samples currently held for look-back.
     public var bufferedSampleCount: Int { buffer.count }
 
+    /// Forgets all movement. Decisions already made stay available.
     public mutating func reset() {
+        let decisions = events
         self = SwingDetector(source: source, configuration: configuration)
+        events = decisions
+    }
+
+    public mutating func takeEvents() -> [DetectionEvent] {
+        defer { events = [] }
+        return events
+    }
+
+    private mutating func report(_ rejection: Rejection) {
+        guard !hasReported else { return }
+        hasReported = true
+        if events.count >= Self.maximumEvents { events.removeFirst() }
+        events.append(DetectionEvent(time: rejection.time, source: source, kind: .rejected, reason: rejection.reason.rawValue,
+                                     value: rejection.value, limit: rejection.limit))
     }
 
     public mutating func process(_ sample: MotionSample) -> DetectedSwing? {
@@ -80,6 +105,10 @@ public struct SwingDetector: SwingDetecting {
             else if now - last < c.minimumSampleInterval { return nil }
             else if now - last > c.maximumGap {
                 let held = pending?.swing
+                if held == nil, let lobe, let back = previousLobe, isDownswing(lobe, after: back),
+                   lobe.magnitude > 0.5 * c.minimumPeakRate {
+                    report(Rejection(reason: .gap, time: last, value: now - last, limit: c.maximumGap))
+                }
                 reset()
                 if let held { lastSeen = now; blockedUntil = held.timeline.finish; return held }
             } else { elapsed = now - last }
@@ -96,6 +125,7 @@ public struct SwingDetector: SwingDetecting {
         filtered += alpha * ((c.usesHipRotation ? Vector3(0, 0, rate.z) : rate) - filtered)
         let speed = simd_length(filtered)
         stillSince = speed < c.stillRate ? stillSince ?? now : nil
+        if let stillSince, now - stillSince > 0.25 { hasReported = false }
 
         updateLobe(now: now, elapsed: elapsed, speed: speed)
         updatePhase(now: now, speed: speed)
@@ -103,6 +133,7 @@ public struct SwingDetector: SwingDetecting {
         guard let held = pending else { return nil }
         if now > held.swing.timeline.finish + 0.05, speed > c.maximumSettleFraction * held.peak {
             pending = nil
+            report(Rejection(reason: .settle, time: held.swing.timeline.impact, value: speed / held.peak, limit: c.maximumSettleFraction))
             return nil
         }
         guard now >= held.until else { return nil }
@@ -140,11 +171,20 @@ public struct SwingDetector: SwingDetecting {
         lobe = nil
         previousLobe = current
         // The live filter lowers short peaks slightly, so pre-screen a little below the real limit.
-        guard current.magnitude >= 0.8 * c.minimumPeakRate, pending == nil,
-              let found = SwingSegmenter(configuration: c)
-                .segment(buffer, lobe: current.start - 0.1...current.end, earliest: blockedUntil) else { return }
-        pending = (DetectedSwing(source: source, timeline: found.timeline, confidence: found.confidence),
-                   current.magnitude, max(now, found.timeline.finish) + c.settleDuration)
+        guard current.magnitude >= 0.8 * c.minimumPeakRate, pending == nil else { return }
+        switch SwingSegmenter(configuration: c).segment(buffer, lobe: current.start - 0.1...current.end, earliest: blockedUntil) {
+        case .swing(let timeline, let confidence):
+            pending = (DetectedSwing(source: source, timeline: timeline, confidence: confidence),
+                       current.magnitude, max(now, timeline.finish) + c.settleDuration)
+        case .rejected(let rejection): report(rejection)
+        case .nothing: break
+        }
+    }
+
+    /// `lobe` reverses a backswing-sized movement that ended just before.
+    private func isDownswing(_ lobe: Lobe, after back: Lobe) -> Bool {
+        lobe.start - back.end < 0.5 && back.rotation >= 0.7 * configuration.minimumBackswingRotation
+            && simd_dot(lobe.peak, back.peak) < 0
     }
 
     /// Best live guess for display. The emitted timeline is computed separately.
@@ -163,8 +203,7 @@ public struct SwingDetector: SwingDetecting {
         if let stillSince, now - stillSince > 0.25 {
             currentPhase = .address
         } else if let lobe {
-            if let back = previousLobe, now - back.end < c.backswingDuration.upperBound, back.rotation >= 0.7 * minimum,
-               lobe.start - back.end < 0.5, simd_dot(lobe.peak, back.peak) < 0 {
+            if let back = previousLobe, now - back.end < c.backswingDuration.upperBound, isDownswing(lobe, after: back) {
                 if lobe.magnitude < 0.3 * c.minimumPeakRate {
                     currentPhase = .transition
                 } else if speed > 0.95 * lobe.magnitude {

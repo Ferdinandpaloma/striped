@@ -197,4 +197,149 @@ import Testing
         #expect(detect(samples, sensitivity: 0).isEmpty)
         #expect(detect(samples, sensitivity: 1).count == 1)
     }
+
+    /// Samples of a full swing, with the detector's decisions.
+    private func decisions(_ samples: [MotionSample], configuration: DetectorConfiguration = .init(source: .watch, stroke: .full, sensitivity: 0.5))
+        -> (swings: Int, events: [DetectionEvent]) {
+        var detector = SwingDetector(source: .watch, configuration: configuration)
+        let swings = samples.compactMap { detector.process($0) }.count
+        let events = detector.takeEvents()
+        #expect(detector.takeEvents().isEmpty)
+        return (swings, events)
+    }
+
+    @Test func explainsRejectedSwings() throws {
+        let shape = SwingShapeFixture.full()
+        let good = SensorFixture().sample(shape.duration, shape.wrist)
+        #expect(decisions(good).events.isEmpty)
+
+        var slow = shape
+        slow.back = 1.2; slow.down = 0.5; slow.backAngle = deg(100); slow.followAngle = deg(100); slow.roll = 0
+        let gentle = decisions(SensorFixture().sample(slow.duration, slow.wrist))
+        #expect(gentle.swings == 0)
+        let event = try #require(gentle.events.first)
+        #expect(gentle.events.count == 1 && event.kind == .rejected && event.source == .watch && event.reason == "peakRate")
+        #expect(event.value! < event.limit! && event.limit == 7)
+        #expect(abs(event.time - slow.impact) < 0.1)
+
+        // Each limit reports itself.
+        func reason(_ edit: (inout DetectorConfiguration) -> Void) -> String? {
+            var c = DetectorConfiguration(source: .watch, stroke: .full, sensitivity: 0.5)
+            edit(&c)
+            return decisions(good, configuration: c).events.first?.reason
+        }
+        #expect(reason { $0.tempoRatio = 1...2 } == "tempoRatio")
+        #expect(reason { $0.minimumPeakRatio = 4 } == "peakRatio")
+        #expect(reason { $0.minimumForwardRotationRatio = 3 } == "forwardRotation")
+        #expect(reason { $0.minimumBackswingRotation = 4 } == "backswingRotation")
+        #expect(reason { $0.minimumPlanarity = 1 } == "planarity")
+
+        // A long gap in the downswing.
+        let holed = decisions(good.filter { !(shape.impact - 0.02...shape.impact + 0.25).contains($0.timestamp) })
+        #expect(holed.swings == 0 && holed.events.map(\.reason) == ["gap"])
+    }
+
+    @Test func eventsStayFewAndSmall() {
+        // Trivial movement says nothing, and walking is one stretch of movement, not one event per step.
+        #expect(decisions(SensorFixture(gyroNoise: 0.02).sample(20) { t in
+            (Quaternion(angle: 0.15 * sin(2 * t), axis: Vector3(0, 1, 0)), .zero)
+        }).events.isEmpty)
+        let putting = DetectorConfiguration(source: .watch, stroke: .putt, sensitivity: 0.5)
+        let walk = Nuisance.walking(minutes: 3, amplitude: deg(25), cadence: 0.9, seed: 4)
+        #expect(decisions(walk, configuration: putting).events.count <= 10) // nine stops
+        let handling = decisions(Nuisance.handling(minutes: 10, maximumAngle: deg(90), seed: 5), configuration: putting)
+        #expect(handling.events.count <= SwingDetector.maximumEvents)
+        #expect(handling.events.allSatisfy { ($0.value ?? 0).isFinite && ($0.limit ?? 0).isFinite && $0.reason != nil })
+    }
+
+    @Test func tuningIsAppliedAndClamped() throws {
+        let analyzer = SwingAnalyzer()
+        func configuration(_ club: Club, source: SensorSource = .watch, _ edit: (inout DetectorTuning) -> Void) throws -> DetectorConfiguration {
+            var s = settings(), tuning = DetectorTuning()
+            edit(&tuning)
+            s.detectorTuning[club.stroke.rawValue] = tuning
+            return try #require(analyzer.makeDetector(source: source, club: club, settings: s) as? SwingDetector).configuration
+        }
+        let normal = try configuration(.iron) { _ in }
+        let eased = try configuration(.iron) { $0.peakRateScale = 0.8; $0.minimumPeakRatio = 1.1; $0.maximumSettleFraction = 0.9 }
+        #expect(abs(eased.minimumPeakRate - 0.8 * normal.minimumPeakRate) < 1e-9 && eased.minimumPeakRatio == 1.1 && eased.maximumSettleFraction == 0.9)
+        #expect(eased.minimumPlanarity == normal.minimumPlanarity)
+        let wild = try configuration(.iron) {
+            $0.peakRateScale = -3; $0.minimumPeakRatio = .nan; $0.minimumPlanarity = 40; $0.maximumAddressRateFraction = 0
+        }
+        #expect(wild.minimumPeakRate == 0.5 * normal.minimumPeakRate && wild.minimumPeakRatio == normal.minimumPeakRatio)
+        #expect(wild.minimumPlanarity == 0.95 && wild.maximumAddressRateFraction == 0.1)
+        // Tuning cannot switch on a stroke the phone cannot see, and does not leak to other strokes.
+        #expect(try !configuration(.putter, source: .phone) { $0.peakRateScale = 0.5 }.isEnabled)
+    }
+
+    /// A punch stops soon after the ball; a checked swing stops at it.
+    @Test func heldOffFinishesCount() {
+        for hand in Handedness.allCases {
+            var punch = SwingShapeFixture.full(hand)
+            punch.followAngle = deg(60)
+            #expect(detect(SensorFixture().sample(punch.duration, punch.wrist)).count == 1)
+        }
+    }
+
+    @Test(arguments: [50.0, 100, 200])
+    func pausesRehearsalsAndDoubleHits(rate: Double) throws {
+        for (stroke, base) in [(StrokeType.full, SwingShapeFixture.full()), (.pitch, .pitch), (.chip, .chip), (.putt, .putt)] {
+            for pause in [0.3, 0.8] {
+                var shape = base
+                shape.pause = pause
+                let t = try #require(detect(SensorFixture(rate: rate, gyroNoise: 0.005).sample(shape.duration, shape.wrist), stroke: stroke).first?.timeline,
+                                     "\(stroke) \(pause)")
+                // The pause belongs to the backswing; any moment in it may be the top.
+                #expect(t.top > shape.takeaway + shape.back - 0.05 && t.top < shape.top + 0.02, "\(stroke) \(pause)")
+                #expect(abs(t.impact - shape.impact) < 0.02)
+            }
+        }
+        // No ball: same timing, nothing at impact. Two contacts 20 ms apart: still one swing.
+        let shape = SwingShapeFixture.full(), sensor = SensorFixture(rate: rate, gyroNoise: 0.005, strike: (shape.impact, 6))
+        var hits = sensor.sample(shape.duration, shape.wrist)
+        for i in hits.indices where abs(hits[i].timestamp - shape.impact - 0.02) < 0.5 / rate { hits[i].userAcceleration += Vector3(5, 0, 3) }
+        let rehearsal = SensorFixture(rate: rate, gyroNoise: 0.005).sample(shape.duration, shape.wrist)
+        for samples in [hits, rehearsal] {
+            let found = detect(samples)
+            #expect(found.count == 1)
+            #expect(abs(try #require(found.first).timeline.impact - shape.impact) < 0.025)
+        }
+    }
+
+    /// Lost samples must not pass for contact, and a gap over the top must cost confidence because tempo hangs on it.
+    @Test func missingSamplesAroundKeyMoments() throws {
+        let shape = SwingShapeFixture.full()
+        let clean = SensorFixture(gyroNoise: 0.01, accelerationNoise: 0.01).sample(shape.duration, shape.wrist)
+        for seed in 1...20 {
+            var random = SeededRandom(UInt64(seed))
+            let t = try #require(detect(clean.filter { _ in Double.random(in: 0...1, using: &random) > 0.3 }).first?.timeline)
+            #expect(abs(t.impact - shape.impact) < 0.02, "seed \(seed)")
+        }
+        func confidence(_ center: Double) throws -> Double {
+            try #require(detect(clean.filter { abs($0.timestamp - center) > 0.05 }).first).confidence
+        }
+        #expect(try confidence(shape.top) < 0.6 * confidence(shape.top - 0.4))
+    }
+
+    /// Nothing but odd input: no crash and no swing.
+    @Test func numericEdgeCases() {
+        let zero = MotionSample(timestamp: 0, attitude: .identity, rotationRate: .zero, userAcceleration: .zero, gravity: .zero)
+        var spikes = SensorFixture().sample(6) { _ in (.identity, .zero) }
+        for i in stride(from: 100, to: 600, by: 90) { spikes[i].rotationRate = Vector3(0, 0, i.isMultiple(of: 180) ? 60 : -60) }
+        for stroke in StrokeType.allCases {
+            #expect(detect([], stroke: stroke).isEmpty && detect([zero, zero, zero], stroke: stroke).isEmpty)
+            #expect(detect(spikes, stroke: stroke).isEmpty)
+        }
+        // Every phase at one instant, with and without data around it.
+        let line = SwingTimeline(address: 1, takeaway: 1, backswing: 1, top: 1, transition: 1, downswing: 1, impact: 1, followThrough: 1, finish: 1)
+        let still = SensorFixture().sample(3) { _ in (.identity, .zero) }
+        for samples in [[], still, spikes, [zero]] {
+            let result = SwingAnalyzer().analyze(DetectedSwing(source: .watch, timeline: line, confidence: 0.5),
+                                                 capture: MotionCapture(streams: [.watch: samples, .phone: samples, .headphones: samples]),
+                                                 context: AnalysisContext(club: .iron, settings: settings()))
+            #expect(result.metrics.allSatisfy { $0.value.isFinite && $0.confidence.isFinite } && result.confidence.isFinite)
+            #expect(!result.metrics.contains { $0.kind == .tempoRatio } && result.path == nil)
+        }
+    }
 }

@@ -37,6 +37,8 @@ struct SwingShapeFixture {
     var plane = deg(50)
     /// Forearm roll in the backswing; released through impact.
     var roll = deg(40)
+    /// Forearm roll left over at impact, positive = closed for either hand.
+    var impactRoll = 0.0
     var onset = Onset.minimumJerk
     var waggle = false
 
@@ -82,7 +84,8 @@ struct SwingShapeFixture {
         let swing = Quaternion(angle: angle(t, back: backAngle, through: followAngle), axis: axis)
         // Arm hangs down the plane at address.
         let arm = simd_normalize(Vector3(0, 0, -1) + axis.z * axis)
-        let twist = Quaternion(angle: hand.mirror * -angle(t, back: roll, through: roll * followAngle / backAngle), axis: arm)
+        let twist = Quaternion(angle: hand.mirror * -(angle(t, back: roll, through: roll * followAngle / backAngle)
+                                                     + impactRoll * smooth((t - top) / down)), axis: arm)
         return (swing * twist, swing.act(arm * 0.62))
     }
 
