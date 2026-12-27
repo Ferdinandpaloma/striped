@@ -20,6 +20,9 @@ final class AccessibilityTests: XCTestCase {
             ("Sensors", "Arm sensors", ["-openDevices"]),
             ("Session", "Tempo by swing", ["-openLatestSession"]),
             ("Session chapters", "hips seen from above", ["-openLatestSession", "-scrollY", "1500"]),
+            ("Pro overlay", "typical pro range", ["-openLatestSession", "-pro", "-scrollY", "2150"]),
+            ("Club face", "Likely open", ["-openLatestSession", "-face", "open", "-scrollY", "1100"]),
+            ("Marking shots", "Starting direction", ["-openLatestSession", "-markShots", "-scrollY", "900"]),
             ("Swing", "Phases", ["-openLatestSwing"]),
         ])
     }

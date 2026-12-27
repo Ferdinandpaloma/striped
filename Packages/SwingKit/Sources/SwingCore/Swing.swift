@@ -94,6 +94,9 @@ public struct StreamQuality: Codable, Sendable, Hashable, Identifiable {
 }
 
 /// A completed, analyzed swing.
+/// Where a ball started compared with the target, as the golfer saw it. Not where it curved to.
+public enum StartLine: String, Codable, Sendable, CaseIterable { case left, straight, right }
+
 public struct SwingRecord: Codable, Sendable, Hashable, Identifiable {
     public var id: UUID
     public var sessionID: UUID
@@ -113,14 +116,17 @@ public struct SwingRecord: Codable, Sendable, Hashable, Identifiable {
     public var label: String?
     public var path: PathSketch?
     public var hipTurn: HipTurnCurve?
+    /// Marked by the golfer.
+    public var startLine: StartLine?
 
     public init(id: UUID = UUID(), sessionID: UUID, index: Int, date: Date, club: Club, timeline: SwingTimeline,
                 metrics: [Metric], quality: [StreamQuality], confidence: Double,
-                isSimulated: Bool = false, isPracticeSwing: Bool = false, label: String? = nil, path: PathSketch? = nil, hipTurn: HipTurnCurve? = nil) {
+                isSimulated: Bool = false, isPracticeSwing: Bool = false, label: String? = nil, path: PathSketch? = nil, hipTurn: HipTurnCurve? = nil,
+                startLine: StartLine? = nil) {
         self.id = id; self.sessionID = sessionID; self.index = index; self.date = date; self.club = club
         self.timeline = timeline; self.metrics = metrics; self.quality = quality
         self.confidence = confidence; self.isSimulated = isSimulated; self.isPracticeSwing = isPracticeSwing
-        self.label = label; self.path = path; self.hipTurn = hipTurn
+        self.label = label; self.path = path; self.hipTurn = hipTurn; self.startLine = startLine
     }
 
     public func metric(_ kind: MetricKind) -> Metric? { metrics.first { $0.kind == kind } }

@@ -130,6 +130,7 @@ struct LivePracticeView: View {
             GoalCard()
             ActiveDrillCard()
             LatestPath(swing: controller.latestSwing)
+            LatestStart(swing: controller.latestSwing)
             if let club = controller.session?.club { WristSensorNotice(club: club) }
             SensorStrip()
             LiveMetrics(swing: controller.latestSwing, stroke: (controller.session?.club ?? router.club).stroke)
@@ -216,6 +217,21 @@ private struct LatestPath: View {
                     .frame(maxWidth: .infinity).background(Palette.inset, in: .rect(cornerRadius: 10))
                 Text("Estimated shape from the front.").font(.caption).foregroundStyle(Palette.inkSecondary)
                 if swing.club.stroke != .full, let balance = swing.metric(.strokeBalance) { StrokeBalanceView(balance: balance) }
+            }
+        }
+    }
+}
+
+/// Marks the latest shot while it is fresh, for the club face estimate.
+private struct LatestStart: View {
+    let swing: SwingRecord?
+
+    var body: some View {
+        if let swing, swing.club.stroke == .full, swing.metric(.wristRotationAtImpact) != nil {
+            Card(spacing: 10) {
+                Text("Where did swing \(swing.index) start?").font(.cardHeading).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
+                StartLinePicker(swing: swing)
+                Text("Optional. Marked shots teach the club face estimate.").font(.caption).foregroundStyle(Palette.inkSecondary)
             }
         }
     }

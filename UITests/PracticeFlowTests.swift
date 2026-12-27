@@ -137,6 +137,48 @@ final class PracticeFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["Showing Average"].waitForExistence(timeout: 5))
     }
 
+    func testProOverlayIsRememberedAndNeverInvents() {
+        launch("-skipOnboarding", "-simulated", "-seedFixtures", "-openLatestSession", "-hipImpact", "20")
+        XCTAssertTrue(app.staticTexts["Tempo by swing"].waitForExistence(timeout: 30))
+        let hips = app.switches["Hips: compare with typical pro range"], path = app.switches["Hand path: compare with typical pro range"]
+        for _ in 0..<10 where !(hips.exists && hips.isHittable) { app.swipeUp() }
+        XCTAssertEqual(hips.value as? String, "Off")
+        XCTAssertFalse(text(containing: "typical pro range at impact").exists)
+        hips.tap()
+        XCTAssertTrue(text(containing: "typical pro range at impact, 32 to 50 degrees open").waitForExistence(timeout: 5))
+        XCTAssertTrue(text(containing: "12° less turn than the typical pro range").exists)
+        XCTAssertTrue(text(containing: "No pro data").exists, "The top and finish have no sourced number")
+        XCTAssertEqual(path.value as? String, "Off", "Each graphic has its own switch")
+        app.terminate()
+        app.launchArguments = ["-openLatestSession"] // no reset
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Tempo by swing"].waitForExistence(timeout: 30))
+        for _ in 0..<10 where !(hips.exists && hips.isHittable) { app.swipeUp() }
+        XCTAssertEqual(hips.value as? String, "On", "The choice survives a relaunch")
+        hips.tap()
+        XCTAssertTrue(text(containing: "typical pro range at impact").waitForNonExistence(timeout: 5))
+    }
+
+    func testMarkedShotsCalibrateTheFace() {
+        launch("-skipOnboarding", "-simulated", "-seedFixtures", "-openLatestSession", "-face", "closed")
+        XCTAssertTrue(text(containing: "Likely closed").waitForExistence(timeout: 30))
+        XCTAssertFalse(text(containing: "Low confidence").exists)
+        XCTAssertTrue(text(containing: "Illustration, not a measured club face").exists)
+        tap("Mark where shots started")
+        XCTAssertTrue(text(containing: "Calibrated from 11 marked shots").waitForExistence(timeout: 5))
+        tap("Swing 1 started left")
+        XCTAssertTrue(text(containing: "Calibrated from 12 marked shots").waitForExistence(timeout: 5))
+        tap("Swing 1 started left")
+        XCTAssertTrue(text(containing: "Calibrated from 11 marked shots").waitForExistence(timeout: 5), "Tapping again clears the mark")
+    }
+
+    func testFaceIsLowConfidenceBeforeCalibration() {
+        launch("-skipOnboarding", "-simulated", "-seedFixtures", "-openLatestSession", "-leftHanded")
+        XCTAssertTrue(text(containing: "Not sure").waitForExistence(timeout: 30))
+        XCTAssertTrue(text(containing: "Low confidence").exists)
+        XCTAssertTrue(text(containing: "0 of 10 shots marked").exists)
+    }
+
     func testCameraReviewShowsSway() {
         launch("-skipOnboarding", "-simulated", "-openCamera", "-cameraReview")
         XCTAssertTrue(text(containing: "sway, Top").waitForExistence(timeout: 30))

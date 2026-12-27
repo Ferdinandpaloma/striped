@@ -357,10 +357,12 @@ enum FakeDetectorTimeline {
         let rig = try Rig(sources: [.watch])
         let session = try await recorded(rig, impacts: [5, 15])
         await rig.controller.setPracticeSwing(true, swing: session.swings[1])
+        await rig.controller.setStartLine(.left, swing: session.swings[0])
         try await rig.store.appendRaw(FakeSource.batch(.watch, 19..<30, impacts: [25], session: session.id, sequence: 9))
         await rig.controller.reanalyze(sessionID: session.id)
         let result = try #require(try await rig.store.session(id: session.id))
         #expect(result.swings.map(\.isPracticeSwing) == [false, true, false])
+        #expect(result.swings.map(\.startLine) == [.left, nil, nil])
         #expect(result.swings.prefix(2).map(\.id) == session.swings.map(\.id))
         #expect(rig.controller.session == result)
     }

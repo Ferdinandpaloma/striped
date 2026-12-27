@@ -167,6 +167,15 @@ Not tried on a device yet. Stand the iPhone on a tripod straight in front of the
 
 *Send:* the measured and shown values, your distance and the light. There is no pass mark yet: until 18.4 and 18.7 are done, sway in inches is an unvalidated estimate.
 
+## 19. Club face estimate
+Nothing about the face has been checked on a real swing. The watch feels the forearm, not the club. The impact time error behind "Not sure" (about 6 ms) comes from simulated swings.
+- [ ] **19.1** Hit 10 or more shots with one iron, watch on the lead wrist. Mark in the app where each ball started, not where it curved. Include some that start left and right. *Expect:* "Calibrated from … marked shots", or a message that the marks do not follow your wrist rotation. Which: ____
+- [ ] **19.2** With a launch monitor that measures face angle directly: hit 40 shots with one club. Mark only the first 10 in the app. Write down the monitor's face angle for the other 30 before looking at the app's calls.
+- [ ] **19.3** Without a monitor: put an alignment stick a few yards ahead on the target line and have someone note the start side of 30 unmarked shots.
+- [ ] **19.4** For those 30, count open and closed calls that were right: ____ of ____. "Not sure": ____. Always guessing your most common result would have been right: ____ of 30.
+
+*Pass:* at least 80% of open and closed calls are right, and that beats always guessing the most common result. *Send:* "Data with raw motion" and the measured list. Until this passes, treat the face as a guess even when it is calibrated.
+
 ## Collecting real swings and tuning
 1. Keep **Keep raw recordings** on. Record one club per session, 20 to 30 swings, in one place.
 2. During the session, mark every missed swing at once and remove every false one. These marks are what tuning is judged by.

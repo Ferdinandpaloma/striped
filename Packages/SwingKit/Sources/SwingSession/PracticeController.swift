@@ -661,6 +661,13 @@ public final class PracticeController {
         }
     }
 
+    /// Where the ball started. nil clears the mark.
+    public func setStartLine(_ line: StartLine?, swing: SwingRecord) async {
+        await edit(swing.sessionID) { record in
+            for i in record.swings.indices where record.swings[i].id == swing.id { record.swings[i].startLine = line }
+        }
+    }
+
     /// The golfer's name for a session. Empty goes back to the automatic one.
     public func setTitle(_ title: String, sessionID: UUID) async {
         await edit(sessionID) { $0.notes = title.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -862,8 +869,8 @@ public final class PracticeController {
 }
 
 extension SessionRecord {
-    /// Takes over newly found swings but keeps what the golfer did with matching ones: identity, club, label, practice
-    /// mark. Swings the golfer already saw stay even when they were not found again; removed ones stay removed.
+    /// Takes over newly found swings but keeps what the golfer did with matching ones: identity, club, label, starting
+    /// direction, practice mark. Swings the golfer already saw stay even when they were not found again; removed ones stay removed.
     mutating func merge(_ found: [SwingRecord], within tolerance: TimeInterval) {
         var old = swings, merged: [SwingRecord] = []
         for var swing in found {
@@ -876,6 +883,7 @@ extension SessionRecord {
                 swing.club = match.club
                 swing.isPracticeSwing = match.isPracticeSwing
                 swing.label = match.label
+                swing.startLine = match.startLine
             }
             merged.append(swing)
         }

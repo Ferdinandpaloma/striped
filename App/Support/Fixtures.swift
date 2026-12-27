@@ -25,7 +25,7 @@ enum Fixtures {
     }
 
     static func swing(_ index: Int, session: UUID, date: Date, club: Club = .iron, back: Double, down: Double,
-                      withHead: Bool = true, withHips: Bool = true, hasMotion: Bool = true) -> SwingRecord {
+                      withHead: Bool = true, withHips: Bool = true, hasMotion: Bool = true, roll: Double? = nil, startLine: StartLine? = nil) -> SwingRecord {
         let wobble = Double(index % 4)
         var metrics = [
             Metric(kind: .backswingDuration, value: back, provenance: .calculated, confidence: 0.9, sources: [.watch]),
@@ -45,7 +45,7 @@ enum Fixtures {
         }
         if withHips {
             metrics.append(Metric(kind: .hipTurnBackswing, value: 43 + wobble, provenance: .estimated, confidence: 0.6, sources: [.phone]))
-            metrics.append(Metric(kind: .hipTurnAtImpact, value: 31 + wobble * 3, provenance: .estimated, confidence: 0.5, sources: [.phone]))
+            metrics.append(Metric(kind: .hipTurnAtImpact, value: LaunchOptions.number(after: "-hipImpact") ?? 31 + wobble * 3, provenance: .estimated, confidence: 0.5, sources: [.phone]))
             metrics.append(Metric(kind: .hipToWristLag, value: 72 + wobble * 6, provenance: .estimated, confidence: 0.5, sources: [.watch, .phone]))
             quality.append(StreamQuality(source: .phone, sampleRate: 100, completeness: 1, largestGap: 0.01))
         }
@@ -53,7 +53,8 @@ enum Fixtures {
             metrics.append(Metric(kind: .strokeBalance, value: 1.12 - wobble * 0.06, provenance: .estimated, confidence: 0.6, sources: [.watch]))
         } else {
             metrics.append(Metric(kind: .swingPlaneAngle, value: 52 + wobble, provenance: .estimated, confidence: 0.55, sources: [.watch]))
-            metrics.append(Metric(kind: .wristRotationAtImpact, value: 4 + wobble * 2, provenance: .estimated, confidence: 0.45, sources: [.watch]))
+            metrics.append(Metric(kind: .wristRotationAtImpact, value: roll ?? 4 + wobble * 2, provenance: .estimated, confidence: 0.45, sources: [.watch]))
+            metrics.append(Metric(kind: .forearmSpeedAtImpact, value: 1_200 + wobble * 40, provenance: .estimated, confidence: 0.45, sources: [.watch]))
         }
         // Swings differ in shape as well as in size. Ends at the hip values above.
         let turn = withHips ? HipTurnCurve(degrees: (0..<HipTurnCurve.pointCount).map { point in
@@ -68,7 +69,21 @@ enum Fixtures {
         return SwingRecord(sessionID: session, index: index, date: date, club: club,
                            timeline: motion?.timeline ?? timeline(back: back, down: down), metrics: metrics,
                            quality: quality, confidence: 0.84, isSimulated: true, isPracticeSwing: index == 5,
-                           label: index == 3 && club == .iron ? "7 iron" : nil, path: motion.flatMap(sketch), hipTurn: turn)
+                           label: index == 3 && club == .iron ? "7 iron" : nil, path: motion.flatMap(sketch), hipTurn: turn, startLine: startLine)
+    }
+
+    /// With `-face`: the oldest iron session has marked shots around a square of 4°, and the latest one has the face asked for.
+    private static func face(_ index: Int, daysAgo: Int, club: Club) -> (roll: Double?, line: StartLine?) {
+        guard let kind = LaunchOptions.text(after: "-face"), FaceCalibration.Family(club) == .irons else { return (nil, nil) }
+        let wobble = [-1.5, 0.5, 1.5, -0.5][index % 4], isLeft = LaunchOptions.has("-leftHanded")
+        if daysAgo == 0 {
+            let rolls = ["open": -18.0, "square": 4, "closed": 26, "unsure": 13, "disagree": 26]
+            return (rolls[kind].map { $0 + wobble }, nil)
+        }
+        guard daysAgo == 15 else { return (nil, nil) }
+        let side = [0, 1, -1][index % 3] // 1 is closed
+        let line: StartLine = side == 0 ? .straight : (side == 1) != isLeft ? .left : .right
+        return (4 + (kind == "disagree" ? 0 : Double(side) * 20) + wobble, line)
     }
 
     private static func timeline(back: Double, down: Double) -> SwingTimeline {
@@ -93,9 +108,11 @@ enum Fixtures {
         let start = Date().addingTimeInterval(-Double(daysAgo) * 86_400 - 2_400)
         let swings = (1...count).map { i -> SwingRecord in
             let short = club.stroke == .putt || club.stroke == .chip
+            let face = face(i, daysAgo: daysAgo, club: club)
             return swing(i, session: id, date: start.addingTimeInterval(Double(i) * 70), club: i > 6 ? second ?? club : club,
                          back: (short ? 0.58 : 0.76) + 0.03 * Double(i % 4) - 0.004 * Double(daysAgo),
-                         down: (short ? 0.29 : 0.262) + 0.008 * Double(i % 3), withHead: i != 2, hasMotion: daysAgo == 0)
+                         down: (short ? 0.29 : 0.262) + 0.008 * Double(i % 3), withHead: i != 2, hasMotion: daysAgo == 0,
+                         roll: face.roll, startLine: face.line)
         }
         let insight = CoachingInsight(
             ruleID: "tempo.spread", severity: .attention, title: "Even out your backswing time",

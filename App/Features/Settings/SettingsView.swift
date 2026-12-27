@@ -95,6 +95,7 @@ struct SettingsView: View {
                     Task {
                         await controller.deleteAllData()
                         MetronomeSettings.forgetPaces()
+                        ProGraphic.forgetAll()
                         controller.settings.metronome.follow(router.club.stroke)
                     }
                 }

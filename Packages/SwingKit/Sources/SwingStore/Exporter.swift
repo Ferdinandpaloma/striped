@@ -84,7 +84,7 @@ struct Exporter {
 
     /// Fixed columns, then value, provenance and confidence for every metric in declaration order.
     static var csvHeader: [String] {
-        ["session_id", "session_start", "session_simulated", "swing_id", "swing_number", "swing_time", "club", "label",
+        ["session_id", "session_start", "session_simulated", "swing_id", "swing_number", "swing_time", "club", "label", "start_direction",
          "simulated", "practice_swing", "swing_confidence (0-1)", "sensors", "session_notes"]
             + MetricKind.allCases.flatMap {
                 ["\($0.rawValue) (\(unitName($0.unit)))", "\($0.rawValue)_provenance", "\($0.rawValue)_confidence (0-1)"]
@@ -109,7 +109,7 @@ struct Exporter {
         for session in sessions {
             for swing in session.swings {
                 var row = [session.id.uuidString, Self.timestamp(session.startDate), String(session.isSimulated),
-                           swing.id.uuidString, String(swing.index), Self.timestamp(swing.date), swing.club.rawValue, swing.label ?? "",
+                           swing.id.uuidString, String(swing.index), Self.timestamp(swing.date), swing.club.rawValue, swing.label ?? "", swing.startLine?.rawValue ?? "",
                            String(swing.isSimulated), String(swing.isPracticeSwing), Self.number(swing.confidence),
                            session.sources.map(\.rawValue).joined(separator: " "), session.notes]
                 for kind in MetricKind.allCases {

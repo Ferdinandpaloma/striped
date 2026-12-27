@@ -106,6 +106,7 @@ actor SessionDatabase {
                 Self.set(row, \.label, swing.label)
                 Self.set(row, \.path, try swing.path.map(StoreJSON.encoder.encode))
                 Self.set(row, \.hipTurn, try swing.hipTurn.map(StoreJSON.encoder.encode))
+                Self.set(row, \.startLine, swing.startLine?.rawValue)
             }
             remaining.values.forEach { modelContext.delete($0) }
             try modelContext.save()
@@ -162,7 +163,7 @@ actor SessionDatabase {
 private struct SessionRow: Sendable {
     private struct Swing: Sendable {
         var id: UUID, index: Int, date: Date, club: String, timeline: Data, metrics: Data, quality: Data
-        var confidence: Double, isSimulated: Bool, isPracticeSwing: Bool, label: String?, path: Data?, hipTurn: Data?
+        var confidence: Double, isSimulated: Bool, isPracticeSwing: Bool, label: String?, path: Data?, hipTurn: Data?, startLine: String?
     }
     private let id: UUID, startDate: Date, endDate: Date?, activeDuration: Double, club: String, sources: Data
     private let isSimulated: Bool, insights: Data, notes: String, removedImpacts: [Double], events: Data?
@@ -175,7 +176,7 @@ private struct SessionRow: Sendable {
         swings = rows.map {
             Swing(id: $0.id, index: $0.index, date: $0.date, club: $0.club, timeline: $0.timeline, metrics: $0.metrics,
                   quality: $0.quality, confidence: $0.confidence, isSimulated: $0.isSimulated,
-                  isPracticeSwing: $0.isPracticeSwing, label: $0.label, path: $0.path, hipTurn: $0.hipTurn)
+                  isPracticeSwing: $0.isPracticeSwing, label: $0.label, path: $0.path, hipTurn: $0.hipTurn, startLine: $0.startLine)
         }
     }
 
@@ -188,7 +189,7 @@ private struct SessionRow: Sendable {
                                club: Club(rawValue: row.club) ?? club, timeline: timeline, metrics: Self.list(row.metrics),
                                quality: Self.list(row.quality), confidence: row.confidence, isSimulated: row.isSimulated,
                                isPracticeSwing: row.isPracticeSwing, label: row.label, path: row.path.flatMap(Self.path),
-                               hipTurn: row.hipTurn.flatMap(Self.hipTurn))
+                               hipTurn: row.hipTurn.flatMap(Self.hipTurn), startLine: row.startLine.flatMap(StartLine.init))
         }.sorted { ($0.index, $0.date) < ($1.index, $1.date) }
         return SessionRecord(id: id, startDate: startDate, endDate: endDate, activeDuration: activeDuration, club: club,
                              swings: swings, sources: Self.list(sources), isSimulated: isSimulated, insights: Self.list(insights),

@@ -40,17 +40,23 @@ struct HipTurnView: View {
     /// What the drawing is described as.
     let average: Turn
     let handedness: Handedness
+    var stroke = StrokeType.full
 
-    @State private var angle = Angle.downTheLine
+    @AppStorage(ProGraphic.hips.key) private var showsPro = false
+    @State private var angle = LaunchOptions.has("-atAddress") ? Angle.address : .downTheLine
     /// When the replay began.
     @State private var started: Date?
     @State private var task: Task<Void, Never>?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            HStack { Spacer(); ProToggle(.hips) }.padding(.bottom, -8)
             TimelineView(.animation(paused: started == nil)) { timeline in
-                let moving = started.map { start in turns.map { $0.pose(at: timeline.date.timeIntervalSince(start)) } }
-                HipDrawing(turns: turns, moving: moving, mirror: handedness.mirror, isFromAddress: angle == .address)
+                let elapsed = started.map { timeline.date.timeIntervalSince($0) }
+                let moving = elapsed.map { time in turns.map { $0.pose(at: time) } }
+                // The range is known only for impact, so a replay shows it when the swing gets there.
+                let isAtImpact = elapsed.map { $0 >= longest } ?? true
+                HipDrawing(turns: turns, moving: moving, pro: showsPro && isAtImpact ? pro : nil, mirror: handedness.mirror, isFromAddress: angle == .address)
             }
                 .frame(height: 260)
                 .accessibilityElement()
@@ -60,6 +66,7 @@ struct HipTurnView: View {
                 HStack(spacing: 14) { legend }
                 VStack(alignment: .leading, spacing: 4) { legend }
             }
+            if showsPro { ProNotes(lines: proLines, source: pro == nil ? nil : "Green band: typical range of 94 tour players with a driver, measured from the target line. Yours is from address. Typical, not proven better.") }
             Text("Seen from above · pelvis drawn 14.2 in. wide").font(.aside).foregroundStyle(Palette.inkSecondary)
             ViewThatFits(in: .horizontal) {
                 HStack { controls }
@@ -74,7 +81,20 @@ struct HipTurnView: View {
         key("address", Palette.inkSecondary, dash: [4, 3])
         key("top", Palette.backswing)
         key("impact", Palette.downswing)
+        if showsPro, pro != nil { key("pro impact", Palette.good) }
     }
+
+    /// Only for a turn that was measured: a camera sees sway alone.
+    private var pro: ProRange? { turns.contains { $0.impact != nil } ? .typical(.hipTurnAtImpact, stroke: stroke) : nil }
+
+    private var proLines: [ProNotes.Line] {
+        [.init(position: "Address", text: "The starting point for both"),
+         .init(position: "Top", text: ProNotes.noData),
+         .init(position: "Impact", text: average.impact.flatMap { value in pro?.comparison(turn: value) } ?? ProNotes.noData),
+         .init(position: "Finish", text: ProNotes.noData)]
+    }
+
+    private var longest: Double { turns.map { $0.backswing + ($0.hasImpact ? $0.downswing : 0) }.max() ?? 1 }
 
     private func key(_ name: String, _ color: Color, dash: [CGFloat] = []) -> some View {
         HStack(spacing: 6) {
@@ -120,6 +140,7 @@ struct HipTurnView: View {
             parts.append("moved \(inches(sway.top)) at the top")
             if let impact = sway.impact { parts.append("\(inches(impact)) at estimated impact") }
         }
+        if showsPro { parts.append(pro.map { "a hatched green band shows the typical pro range at impact, \(Int($0.low)) to \(Int($0.high)) degrees open" } ?? "there is no pro data") }
         return parts.formatted(.list(type: .and))
     }
 
@@ -129,9 +150,9 @@ struct HipTurnView: View {
     private func replay() {
         cancel()
         started = .now
-        let longest = turns.map { $0.backswing + ($0.hasImpact ? $0.downswing : 0) }.max() ?? 1
+        let longest = longest
         task = Task {
-            try? await Task.sleep(for: .seconds(longest + 0.1))
+            try? await Task.sleep(for: .seconds(longest + (showsPro && pro != nil ? 0.8 : 0.1)))
             if !Task.isCancelled { started = nil }
         }
     }
@@ -141,6 +162,8 @@ private struct HipDrawing: View {
     let turns: [HipTurnView.Turn]
     /// Where each swing's hips are during a replay.
     let moving: [HipTurnView.Turn.Pose]?
+    /// Degrees open at impact among tour players. nil draws none.
+    let pro: ProRange?
     /// 1 for a right-hander, −1 for a left-hander.
     let mirror: Double
     let isFromAddress: Bool
@@ -153,7 +176,7 @@ private struct HipDrawing: View {
             let pen = Pen(context: context), furthest = turns.flatMap { [$0.atTop.sway, $0.atImpact?.sway ?? 0] }.map(abs).max() ?? 0
             // Smaller when a wide sway would leave the drawing.
             let unit = min(size.height / max(2.95, 2.1 + 2 * min(12, furthest) * Self.inch), size.width / 3.6)
-            let centre = CGPoint(x: size.width / 2 - (isFromAddress ? 0 : mirror * unit * 0.1), y: size.height / 2 + (isFromAddress ? unit * 0.15 : 0))
+            let centre = CGPoint(x: size.width / 2 - (isFromAddress ? 0 : mirror * unit * 0.1), y: size.height / 2 + (isFromAddress ? unit * 0.03 : 0))
             /// From distances toward the target and toward the ball.
             func place(_ target: Double, _ ball: Double) -> CGPoint {
                 isFromAddress ? CGPoint(x: centre.x - mirror * target * unit, y: centre.y - ball * unit)
@@ -194,6 +217,26 @@ private struct HipDrawing: View {
             pen.line(pelvis(address), Palette.inkSecondary, width: 1.3, dash: [3, 4])
             pen.line([place(0, 0), place(0, 0.6)], Palette.inkSecondary, width: 1, dash: [3, 4])
             pen.ring(onBody(0.86, 0, address), 4, Palette.inkSecondary, width: 1.3)
+
+            // Under the golfer's own outlines, and hatched so that it does not depend on its color. Sway has no pro range, so it stays centered.
+            if let pro {
+                var band = Path()
+                for degrees in stride(from: pro.low, through: pro.high, by: 1) {
+                    band.addLines(pelvis(.init(away: -degrees)))
+                    band.closeSubpath()
+                }
+                context.fill(band, with: .color(Palette.good.opacity(0.17)))
+                var clipped = context
+                clipped.clip(to: band)
+                let hatch = Pen(context: clipped), box = band.boundingRect
+                for x in stride(from: box.minX - box.height, through: box.maxX, by: 8) {
+                    hatch.line([CGPoint(x: x, y: box.maxY), CGPoint(x: x + box.height, y: box.minY)], Palette.good.opacity(0.4), width: 1)
+                }
+                let middle = HipTurnView.Turn.Pose(away: -pro.middle)
+                pen.line(pelvis(middle), Palette.good, width: 2.6)
+                pen.line([onBody(0, 0, middle), onBody(0, 0.78, middle)], Palette.good, width: 2.6)
+                context.draw(Text("pro").font(.aside).foregroundStyle(Palette.good), at: onBody(-1.2, 0, middle)) // clear of the golfer's own marks
+            }
 
             if let moving {
                 for pose in moving { hips(pose, Palette.ink.opacity(0.8)) }

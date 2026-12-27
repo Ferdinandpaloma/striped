@@ -39,6 +39,18 @@ import SwingCore
         #expect(try await SwingStore(directory: folder.url).sessions() == [changed, old[1]])
     }
 
+    @Test func storeFromTheThirdVersionKeepsEverything() async throws {
+        let folder = TemporaryFolder()
+        try place(StoreFixtures.schema3, in: folder.url)
+        let old = try JSONDecoder().decode([SessionRecord].self, from: StoreFixtures.schema3Sessions)
+        #expect(old.map(\.swings.count) == [3, 0] && old[0].swings.allSatisfy { $0.hipTurn != nil && $0.startLine == nil })
+        for _ in 0..<2 { #expect(try await SwingStore(directory: folder.url).sessions() == old) }
+        var changed = old[0]
+        for (i, line) in StartLine.allCases.enumerated() { changed.swings[i].startLine = line }
+        try await SwingStore(directory: folder.url).save(changed)
+        #expect(try await SwingStore(directory: folder.url).sessions() == [changed, old[1]])
+    }
+
     /// The file on disk after a failed attempt to open it must be the file that was there before.
     private func expectRefusalWithoutLoss(_ folder: URL) throws {
         let file = folder.appending(path: "Sessions.store"), before = try Data(contentsOf: file)

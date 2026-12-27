@@ -21,7 +21,7 @@ func makeSwing(_ session: UUID, _ index: Int) -> SwingRecord {
         quality: [StreamQuality(source: .watch, sampleRate: 99.5, completeness: 0.98, largestGap: 0.03, clockUncertainty: 0.004)],
         confidence: 0.85, isSimulated: true, isPracticeSwing: index == 2,
         label: index == 1 ? "7 iron" : nil, path: PathSketch(x: [0, -1, 0.5, 1], y: [0, 1, 0, 1], top: 1, impact: 2),
-        hipTurn: HipTurnCurve(degrees: (0..<32).map { -Float($0) }))
+        hipTurn: HipTurnCurve(degrees: (0..<32).map { -Float($0) }), startLine: index == 1 ? .right : nil)
 }
 
 func makeSession(swings: Int = 3, start: Double = 1_700_000_000.5, notes: String = "") -> SessionRecord {
@@ -350,7 +350,7 @@ func makeBatch(_ session: UUID, _ source: SensorSource, _ sequence: Int, count: 
         #expect(rows.count == 4 && rows.allSatisfy { $0.count == rows[0].count })
         let first = Dictionary(uniqueKeysWithValues: zip(rows[0], rows[1]))
         #expect(first["session_id"] == a.id.uuidString && first["session_notes"] == notes)
-        #expect(first["label"] == "7 iron" && first["tempoRatio (ratio to 1)"] == "2.75" && first["tempoRatio_provenance"] == "calculated")
+        #expect(first["label"] == "7 iron" && first["start_direction"] == "right" && first["tempoRatio (ratio to 1)"] == "2.75" && first["tempoRatio_provenance"] == "calculated")
         #expect(first["hipTurnBackswing (deg)"] == "43.5" && first["hipTurnBackswing_provenance"] == "estimated")
         #expect(first["headYawRange (deg)"] == "" && first["simulated"] == "true")
         #expect(rows[3][0] == b.id.uuidString)

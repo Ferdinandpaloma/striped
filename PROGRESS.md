@@ -5,13 +5,13 @@
 
 | Check | Result |
 |---|---|
-| `swift test` in Packages/SwingKit | 309 pass |
+| `swift test` in Packages/SwingKit | 328 pass |
 | Sensor and audio tests on the iOS simulator | 85 pass, including the metronome |
 | iOS + watchOS + widget simulator build | Succeeds, no compiler warnings |
 | Release build for iPhone and watch hardware (arm64, arm64_32), unsigned | Succeeds, no compiler warnings |
-| UI tests | 18 pass: 13 flows and 5 accessibility audits over 20 screens |
+| UI tests | 25 pass: 20 flows and 5 accessibility audits over 26 screens |
 | Watch and iPhone link logic run against each other | 600 random sessions with lost messages and disconnections: both sides agree afterwards, every batch arrives once |
-| Upgrade of a version 0.1.0 data store | Tested with a stored fixture, nothing lost |
+| Upgrade of data stores from all three earlier formats | Tested with stored fixtures, nothing lost |
 | Physical devices | **Not tested** |
 
 ## Accuracy so far (synthetic data only)
@@ -31,6 +31,8 @@ Hard cases added since: short putts are up to 10% off in tempo. A 0.1 s data gap
 - Phone locked in a pocket: iOS 26+ needs workout permission to keep recording; on iOS 17-25 recording continues only while audio plays.
 - iPhone and watch each run a workout during a session. Whether they coexist is unknown.
 - Core Motion's attitude convention is resolved against gravity at run time but has not been confirmed on hardware.
+- The club face estimate has never been compared with a real shot. On made-up golfers that fit its assumptions, 89% of its calls on single swings were right and 70% of swings got "Not sure".
+- The Pro overlay has one sourced number, hip turn at impact. `swing-targets.md` lists what was left out and why.
 - Forearm rotation assumes the watch's X axis runs along the forearm. Putting plane angle is unreliable and gets low confidence.
 - Tempo from the iPhone alone usually has too little confidence for coaching notes.
 - Exports contain the golfer's notes and swing labels.

@@ -142,6 +142,20 @@ import Testing
     }
 
     @Test(arguments: Handedness.allCases)
+    func forearmSpeedAtImpactMatchesTheMotion(hand: Handedness) throws {
+        for release in [40.0, 90, 130] {
+            let setup = Setup(hand: hand, shape: { $0.roll = deg(release) })
+            var shape = SwingShapeFixture.full(hand)
+            shape.roll = deg(release)
+            let before = shape.wrist(shape.impact - 0.005).0, after = shape.wrist(shape.impact + 0.005).0
+            let arm = simd_normalize(Vector3(0, 0, -1) + shape.axis.z * shape.axis)
+            let expected = abs((before.inverse * after).twist(about: arm)).degrees / 0.01
+            let m = try #require(try setup.run().metrics.first { $0.kind == .forearmSpeedAtImpact })
+            #expect(abs(m.value - expected) < 0.1 * expected, "\(m.value) \(expected)")
+        }
+    }
+
+    @Test(arguments: Handedness.allCases)
     func hipCurveFollowsTheTurn(hand: Handedness) throws {
         let setup = Setup(hand: hand), shape = SwingShapeFixture.full(hand), result = try setup.run()
         let curve = try #require(result.hipTurn)

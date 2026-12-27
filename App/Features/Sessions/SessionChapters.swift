@@ -8,6 +8,8 @@ struct SessionChapters: View {
     let sources: [SensorSource]
     let settings: UserSettings
     @State private var picked: UUID?
+    @AppStorage(ProGraphic.path.key) private var showsProPath = false
+    @AppStorage(ProGraphic.head.key) private var showsProHead = false
 
     private var counted: [SwingRecord] { swings.filter { !$0.isPracticeSwing } }
     private var target: SwingTargets { settings.targets(for: club) }
@@ -74,7 +76,7 @@ struct SessionChapters: View {
     // MARK: Hand path
 
     private var path: some View {
-        Chapter(number: 2, title: "Path, plane & speed", explanation: "The shape your hands draw, seen from the front and worked out from the sensor on your wrist. It is an estimate of your hands, not the path of the clubhead, and it is enlarged to fit.") {
+        Chapter(number: 2, title: "Path, plane & speed", explanation: "The shape your hands draw, seen from the front and worked out from the sensor on your wrist. It is an estimate of your hands, not the path of the clubhead, and it is enlarged to fit.\n\nThe club face is a guess from how far your forearm is rolled at impact compared with address. Your watch cannot see the club. Marked shots teach it your usual grip, wrist angle and shaft lean. It cannot see changes in those from shot to shot, your swing path, or off-center hits, and how your body turns is mixed in. It names a result only when that is at least 80% likely.") {
             let traces = counted.compactMap { swing in swing.path.map { (swing.id, HandTrace($0, handedness: settings.handedness)) } }
             if !traces.isEmpty || has(.swingPlaneAngle, .peakWristAngularVelocity, .strokeBalance, .peakWristSpeed) {
                 stepper
@@ -86,6 +88,10 @@ struct SessionChapters: View {
                         Text("There is no path for this swing.").foregroundStyle(Palette.inkSecondary)
                     }
                 } else if !traces.isEmpty { drawing(traces.map(\.1)) }
+                if club.stroke == .full, has(.swingPlaneAngle, .peakWristAngularVelocity, .wristRotationAtImpact) {
+                    Divider().overlay(Palette.line)
+                    ClubFaceSection(swings: counted, picked: swing, club: club, settings: settings)
+                }
             } else {
                 SensorNeeded(title: "Needs Apple Watch", message: "Hand path, plane and speed are measured by your Apple Watch. Wear it for your next session.")
             }
@@ -94,9 +100,16 @@ struct SessionChapters: View {
 
     private func drawing(_ traces: [HandTrace]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
+            HStack { Spacer(); ProToggle(.path) }.padding(.bottom, -8)
             HandPathsView(traces: traces).frame(height: 220)
             TempoLegend(downswing: "Down to est. impact").font(.caption)
+            if showsProPath { noPro }
         }
+    }
+
+    /// No usable numbers were found for the hand path or the head; `swing-targets.md` says why.
+    private var noPro: some View {
+        ProNotes(lines: ["Address", "Top", "Impact", "Finish"].map { .init(position: $0, text: ProNotes.noData) })
     }
 
     // MARK: Hips
@@ -109,7 +122,7 @@ struct SessionChapters: View {
     }
 
     private var hips: some View {
-        Chapter(number: 3, title: "Hips", explanation: "How far your hips turn from address, estimated from the phone in your pocket or on your belt. A phone in a pocket partly follows your leg, so compare your own swings instead of aiming for an exact number. Replay runs at real speed; swings recorded before the turn itself was saved move evenly between address, top and impact. Sway stays empty, because a phone in a pocket cannot measure sideways movement as a distance.") {
+        Chapter(number: 3, title: "Hips", explanation: "How far your hips turn from address, estimated from the phone in your pocket or on your belt. A phone in a pocket partly follows your leg, so compare your own swings instead of aiming for an exact number. Replay runs at real speed; swings recorded before the turn itself was saved move evenly between address, top and impact. Pro adds the range that is typical among tour players, where a reliable number was found.\n\nSway stays empty, because a phone in a pocket cannot measure sideways movement as a distance.") {
             if has(.hipTurnBackswing) {
                 stepper
                 StatStrip(groups: [
@@ -118,7 +131,8 @@ struct SessionChapters: View {
                 ])
                 if let top = value(.hipTurnBackswing) {
                     let shown = HipTurnView.Turn(top: top, impact: value(.hipTurnAtImpact))
-                    HipTurnView(turns: (swing.map { [$0] } ?? counted).compactMap(turn), average: shown, handedness: settings.handedness)
+                    HipTurnView(turns: (swing.map { [$0] } ?? counted).compactMap(turn), average: shown, handedness: settings.handedness,
+                                stroke: club.stroke)
                 } else {
                     Text("Hip turn was not measured for this swing.").foregroundStyle(Palette.inkSecondary)
                 }
@@ -138,8 +152,10 @@ struct SessionChapters: View {
                 stepper
                 StatStrip(cells: [cell("At impact", .headPeakRotationAtImpact), cell("Nod", .headPitchRange), cell("Stability", .headStability)])
                 if has(.headPeakRotationAtImpact) {
+                    HStack { Spacer(); ProToggle(.head) }.padding(.bottom, -8)
                     BySwingChart(title: "Head turn by swing", unit: "Degrees at est. impact", kind: .headPeakRotationAtImpact, swings: counted,
                                  guide: target.maxHeadRotationDegrees.map { ($0, "Your limit") }, selection: $picked)
+                    if showsProHead { noPro }
                 }
             } else {
                 SensorNeeded(title: "Needs headphones", message: "Wear AirPods or Beats with motion sensors to see how quiet your head stays.")

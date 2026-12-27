@@ -39,6 +39,8 @@ public enum MetricKind: String, Codable, Sendable, CaseIterable, Identifiable, H
     case peakWristSpeed, peakWristAcceleration, swingPlaneAngle, planeDeviation, followThroughRotation
     /// Forearm roll at estimated impact compared with address. Positive = rolled closed (toward the target side).
     case wristRotationAtImpact
+    /// How fast the forearm turns about its own length at estimated impact, in either direction.
+    case forearmSpeedAtImpact
     /// Rotation through over rotation back.
     case strokeBalance
     // Head (orientation relative to address; never position)
@@ -57,7 +59,7 @@ public enum MetricKind: String, Codable, Sendable, CaseIterable, Identifiable, H
         case .backswingDuration, .downswingDuration, .swingDuration, .tempoRatio: .tempo
         case .peakWristAngularVelocity, .wristRotationBackswing, .wristRotationDownswing, .peakWristSpeed,
              .peakWristAcceleration, .swingPlaneAngle, .planeDeviation, .followThroughRotation,
-             .wristRotationAtImpact, .strokeBalance: .wrist
+             .wristRotationAtImpact, .forearmSpeedAtImpact, .strokeBalance: .wrist
         case .headYawRange, .headPitchRange, .headRollRange, .headPeakRotationAtImpact,
              .headPeakAngularVelocity, .headStability: .head
         case .hipTurnBackswing, .hipTurnDownswing, .hipPeakAngularVelocity, .hipTiltRange, .hipSwayIndicator, .hipTurnAtImpact: .hip
@@ -69,7 +71,7 @@ public enum MetricKind: String, Codable, Sendable, CaseIterable, Identifiable, H
         switch self {
         case .backswingDuration, .downswingDuration, .swingDuration: .seconds
         case .tempoRatio, .strokeBalance: .ratio
-        case .peakWristAngularVelocity, .headPeakAngularVelocity, .hipPeakAngularVelocity: .degreesPerSecond
+        case .peakWristAngularVelocity, .forearmSpeedAtImpact, .headPeakAngularVelocity, .hipPeakAngularVelocity: .degreesPerSecond
         case .peakWristSpeed: .metersPerSecond
         case .peakWristAcceleration, .hipSwayIndicator: .g
         case .headStability: .score
@@ -93,6 +95,7 @@ public enum MetricKind: String, Codable, Sendable, CaseIterable, Identifiable, H
         case .planeDeviation: "Plane deviation"
         case .followThroughRotation: "Follow-through rotation"
         case .wristRotationAtImpact: "Forearm roll at impact"
+        case .forearmSpeedAtImpact: "Forearm speed at impact"
         case .strokeBalance: "Through to back"
         case .headYawRange: "Head turn range"
         case .headPitchRange: "Head nod range"

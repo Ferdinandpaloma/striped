@@ -169,6 +169,11 @@ public struct SwingAnalyzer: SwingAnalyzing {
             // The forearm turns fast here, so an impact estimate a few milliseconds off costs several degrees.
             add(.wristRotationAtImpact, -context.settings.handedness.mirror * roll.degrees, .estimated,
                 0.7 * rollFactor * (clipped ? 0.6 : 1))
+            let near = stream.indices(t.impact - 0.01, t.impact + 0.01)
+            let speeds = near.map { abs(simd_dot(stream.rate[$0], stream.attitude[$0].act(Vector3(1, 0, 0)))) }
+            if !speeds.isEmpty {
+                add(.forearmSpeedAtImpact, (speeds.reduce(0, +) / Double(speeds.count)).degrees, .estimated, 0.7 * rollFactor * (clipped ? 0.6 : 1))
+            }
         }
         let through = stream.indices(t.impact, t.finish)
         if through.count >= 3, stream.covers(t.finish) {
