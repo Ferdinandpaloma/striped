@@ -11,7 +11,7 @@ A free, native iOS and watchOS golf swing analysis app. Practice sessions are re
 | Apple Watch (watchOS 10+) | Tempo, wrist rotation, estimated speed, hand path and plane |
 | AirPods or Beats with motion sensors | Head orientation relative to address (not position) |
 | Optional Bluetooth IMU | The second arm |
-| Optional iPhone on a tripod | 2D body-pose estimates (separate mode) |
+| Optional iPhone on a tripod | 2D body-pose estimates and hip sway in inches, scaled from your height; not validated yet (separate mode) |
 
 Only an iPhone is needed to explore the app: simulated sensors run full, clearly labelled demo sessions.
 

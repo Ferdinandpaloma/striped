@@ -137,6 +137,41 @@ final class PracticeFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["Showing Average"].waitForExistence(timeout: 5))
     }
 
+    func testCameraReviewShowsSway() {
+        launch("-skipOnboarding", "-simulated", "-openCamera", "-cameraReview")
+        XCTAssertTrue(text(containing: "sway, Top").waitForExistence(timeout: 30))
+        XCTAssertTrue(text(containing: "sway, Impact").exists)
+        XCTAssertTrue((text(containing: "sway, Top").value as? String ?? "").contains("in."), "Sway is given in inches")
+        XCTAssertTrue(text(containing: "hips seen from above").exists)
+        tap("Replay")
+        tap("Next: Swing 1")
+        XCTAssertTrue(app.buttons["Showing Swing 1"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Showing Average"].exists)
+        for _ in 0..<8 where !app.staticTexts["Body angles"].exists { app.swipeUp() }
+        XCTAssertTrue(app.staticTexts["Body angles"].exists)
+    }
+
+    func testHeightIsKept() {
+        launch("-skipOnboarding", "-simulated", "-startTab", "profile")
+        XCTAssertTrue(app.staticTexts["Height"].waitForExistence(timeout: 30))
+        // A menu picker is a button named after its row, its value, or both.
+        let row = app.cells.containing(.staticText, identifier: "Height").firstMatch
+        let picker = row.buttons.firstMatch
+        if picker.exists { picker.tap() } else { row.tap() }
+        let choice = app.buttons.matching(NSPredicate(format: "label LIKE '5*10*'")).firstMatch
+        for _ in 0..<6 where !choice.waitForExistence(timeout: 1) { app.swipeUp() }
+        XCTAssertTrue(choice.exists, "The menu offers 5 ft 10 in")
+        let label = choice.label
+        choice.tap()
+        XCTAssertTrue(text(containing: label).waitForExistence(timeout: 5))
+        sleep(2) // saving happens in the background
+        app.terminate()
+        app.launchArguments = ["-startTab", "profile"] // no reset
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Height"].waitForExistence(timeout: 30))
+        XCTAssertTrue(text(containing: label).waitForExistence(timeout: 5), "The height survives a relaunch")
+    }
+
     func testRenameASession() {
         launch("-skipOnboarding", "-simulated", "-seedFixtures", "-openLatestSession")
         XCTAssertTrue(app.buttons["Rename session"].waitForExistence(timeout: 30))

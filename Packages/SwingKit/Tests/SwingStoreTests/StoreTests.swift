@@ -199,6 +199,7 @@ func makeBatch(_ session: UUID, _ source: SensorSource, _ sequence: Int, count: 
         s.hasCompletedOnboarding = true
         s.handedness = .left
         s.detectionSensitivity = 0.7
+        s.heightInches = 70.5
         s.audio.volume = 0.3
         s.audio.spokenMetrics = [.hipTurnBackswing, .tempoRatio]
         s.metronome.ratio = 2.5
@@ -265,6 +266,17 @@ func makeBatch(_ session: UUID, _ source: SensorSource, _ sequence: Int, count: 
         expected.audio.spokenLabelsEnabled = false
         expected.metronome.sound = .tones
         #expect(SettingsFile.decode(data) == expected)
+    }
+
+    @Test func heightIsOptional() async throws {
+        let folder = TemporaryFolder()
+        try await SwingStore(directory: folder.url).saveSettings(custom())
+        #expect(try await SwingStore(directory: folder.url).loadSettings().heightInches == 70.5)
+        // Written before camera mode asked for a height, and with one that cannot be read.
+        var expected = custom()
+        expected.heightInches = nil
+        #expect(try SettingsFile.decode(edited { $0["heightInches"] = nil }) == expected)
+        #expect(try SettingsFile.decode(edited { $0["heightInches"] = "tall" }) == expected)
     }
 
     @Test func damagedNewFieldsCostOnlyThemselves() throws {

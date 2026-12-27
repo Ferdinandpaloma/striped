@@ -124,6 +124,8 @@ public struct MetronomeSettings: Codable, Sendable, Hashable {
 public struct UserSettings: Codable, Sendable, Hashable {
     public var hasCompletedOnboarding = false
     public var handedness: Handedness = .right
+    /// Turns pixels into inches in camera mode. nil until the golfer enters it.
+    public var heightInches: Double?
     public var watchWrist: WristSide = .left
     public var watchCrown: CrownSide = .right
     public var phonePlacement: PhonePlacement = .leadFrontPocket

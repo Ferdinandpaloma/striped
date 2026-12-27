@@ -8,6 +8,7 @@ import UIKit
 /// `-resetData`, `-seedFixtures`, `-openLatestSwing`, `-openLatestSession`, `-openCompare`, `-openDevices`,
 /// `-openCamera`, `-openGoal`, `-openDrills`, `-openDrill`, `-openMeasurement`, `-table`, `-openAudio`, `-openBackup`, `-openDiagnostics`, `-export`, `-atTop`, `-openCalibration`,
 /// `-onboardingStep <number>`, `-scrollY <points>`,
+/// `-cameraReview` (with `-openCamera`: a made-up filmed swing, because the simulator has no camera),
 /// `-goal <kind>`, `-seedPutts` and `-seedTwoClubs` (change the latest fixture session), `-sampleCoach`.
 enum LaunchOptions {
     #if DEBUG

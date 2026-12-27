@@ -1,11 +1,82 @@
 import Charts
 import SwiftUI
 import SwingCamera
+import SwingCore
 
-/// Scrubs through a recorded take, pose next to the angle it produced.
+/// Hip sway of the swings filmed on this visit, then the body angles of the newest one.
 struct TakeReviewView: View {
     let take: PoseTake
-    let onDiscard: () -> Void
+    let sways: [CameraSway]
+    let latest: Result<CameraSway, SwayProblem>?
+    let needsHeight: Bool
+    let handedness: Handedness
+    let onRemove: (UUID) -> Void
+    let onRecordAgain: () -> Void
+
+    var body: some View {
+        Page {
+            if needsHeight, sways.isEmpty {
+                SensorNeeded(title: "Needs your height", message: "Your height turns the picture into inches. Set it in Profile, then record again to see your sway.")
+            } else if case .failure(let problem) = latest {
+                SensorNeeded(title: "No sway from this take", message: problem.message)
+            }
+            if !sways.isEmpty { SwayChapter(sways: sways, handedness: handedness, onRemove: onRemove) }
+            Button("Record another", action: onRecordAgain).buttonStyle(PrimaryButtonStyle())
+            BodyAngles(take: take)
+        }
+    }
+}
+
+/// The hips chapter of a session, with sway from the camera in place of turn from the phone.
+private struct SwayChapter: View {
+    let sways: [CameraSway]
+    let handedness: Handedness
+    let onRemove: (UUID) -> Void
+    @State private var picked: UUID?
+
+    private var shown: [CameraSway] { sways.filter { $0.id == picked }.isEmpty ? sways : sways.filter { $0.id == picked } }
+
+    var body: some View {
+        Chapter(title: "Hips", explanation: "How far the middle of your hips moved sideways from address, seen by the camera. Your height sets the scale. It is an estimate: the pose model places your hip joints only roughly, and a camera that is not straight in front of you reads short. Compare your own swings filmed from the same spot. Turn is measured by the phone in your pocket, so it is missing here and the outlines only slide. These numbers are not saved.") {
+            SwingStepper(numbered: sways.enumerated().map { ($1.id, $0 + 1) }, selection: $picked)
+            StatStrip(groups: [
+                .init(title: "turn", cells: [StatCell(label: "Top", note: "not measured"), StatCell(label: "Impact", note: "not measured")]),
+                .init(title: "sway", cells: [cell("Top", shown.map(\.top)), cell("Impact", shown.compactMap(\.impact))]),
+            ])
+            HipTurnView(turns: shown.map(turn), average: average, handedness: handedness)
+            if let picked, sways.contains(where: { $0.id == picked }) {
+                Button("Remove this swing") { self.picked = nil; onRemove(picked) }.buttonStyle(SecondaryButtonStyle())
+            }
+        }
+    }
+
+    private func turn(_ sway: CameraSway) -> HipTurnView.Turn {
+        HipTurnView.Turn(backswing: sway.backswing, downswing: sway.downswing ?? 0, sway: sway)
+    }
+
+    /// Only described in words; every swing is drawn.
+    private var average: HipTurnView.Turn {
+        func mean(_ values: [Double]) -> Double? { values.isEmpty ? nil : values.reduce(0, +) / Double(values.count) }
+        return turn(CameraSway(top: mean(shown.map(\.top)) ?? 0, impact: mean(shown.compactMap(\.impact)), backswing: 0.8, downswing: 0.27, curve: []))
+    }
+
+    private func cell(_ label: String, _ inches: [Double]) -> StatCell {
+        guard !inches.isEmpty else { return StatCell(label: label, note: "not seen") }
+        let mean = inches.reduce(0, +) / Double(inches.count), side = mean < 0 ? -1.0 : 1
+        func text(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(1))) }
+        var note: String?
+        if inches.count > 1 {
+            // Measured in the direction of the average; a swing that went the other way counts below zero.
+            let low = inches.map { $0 * side }.min()!, high = inches.map { $0 * side }.max()!
+            note = low < 0 ? "\(text(low)) to \(text(high)) in." : "\(text(low))–\(text(high)) in."
+        }
+        return StatCell(label: label, value: text(abs(mean)), unit: "in.", qualifier: mean < 0 ? "away" : "toward", note: note)
+    }
+}
+
+/// Scrubs through a recorded take, pose next to the angle it produced.
+private struct BodyAngles: View {
+    let take: PoseTake
 
     @State private var time = 0.0
     @State private var series = Series.leftElbow
@@ -70,11 +141,10 @@ struct TakeReviewView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+        Chapter(title: "Body angles", explanation: "Every value is an estimate in the camera's image plane, not a 3D measurement. This take is not saved.") {
                 SkeletonView(frame: take.frames[index])
                     .frame(height: 300)
-                    .background(.black, in: .rect(cornerRadius: 16))
+                    .background(Palette.slate, in: .rect(cornerRadius: 12))
                     .accessibilityElement()
                     .accessibilityLabel("Pose at \(timeText)")
 
@@ -89,7 +159,7 @@ struct TakeReviewView: View {
 
                 if let highest = take.highestHandsTime {
                     Button("Go to highest hands", systemImage: "arrow.up.to.line") { time = highest }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(SecondaryButtonStyle())
                 }
 
                 VStack(spacing: 0) { ForEach(Series.allCases) { row($0) } }
@@ -100,17 +170,7 @@ struct TakeReviewView: View {
                 } else {
                     chart
                 }
-                Text(series.note).font(.footnote).foregroundStyle(.secondary)
-                Label("Every value is an estimate in the camera's image plane, not a 3D measurement. This take is not saved.",
-                      systemImage: "info.circle")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                Button { onDiscard() } label: {
-                    Label("Record another", systemImage: "arrow.counterclockwise").frame(maxWidth: .infinity, minHeight: 32)
-                }
-                .buttonStyle(.borderedProminent)
-            }
-            .padding()
+                Text(series.note).font(.footnote).foregroundStyle(Palette.inkSecondary)
         }
     }
 
@@ -124,18 +184,18 @@ struct TakeReviewView: View {
                     if let start {
                         Text("Start \(item.text(start))" + (now.map { ", change \(item.text($0 - start, signed: true))" } ?? ""))
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Palette.inkSecondary)
                     }
                 }
                 Spacer()
                 Text(now.map { item.text($0) } ?? "Not visible")
                     .font(now == nil ? .body : .title3.bold())
-                    .foregroundStyle(now == nil ? .secondary : .primary)
+                    .foregroundStyle(now == nil ? Palette.inkSecondary : Palette.ink)
             }
             .monospacedDigit()
             .padding(.horizontal, 12)
             .frame(minHeight: 52)
-            .background(item == series ? AnyShapeStyle(.tint.opacity(0.15)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 10))
+            .background(item == series ? AnyShapeStyle(Palette.inset) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 10))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -147,9 +207,9 @@ struct TakeReviewView: View {
         Chart {
             ForEach(points) {
                 LineMark(x: .value("Time", $0.time), y: .value(series.rawValue, $0.value), series: .value("Segment", $0.segment))
-                    .lineStyle(StrokeStyle(lineWidth: 2))
+                    .lineStyle(StrokeStyle(lineWidth: 2)).foregroundStyle(Palette.backswing)
             }
-            RuleMark(x: .value("Position", time)).foregroundStyle(.secondary)
+            RuleMark(x: .value("Position", time)).foregroundStyle(Palette.inkSecondary)
         }
         .chartXScale(domain: 0...max(take.duration, 0.01))
         .chartXAxisLabel("Seconds")

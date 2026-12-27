@@ -8,7 +8,8 @@ import Foundation
 /// and right exchanged.
 public final class CameraCapture: NSObject, @unchecked Sendable {
     public enum Event: Sendable {
-        case pose(PoseFrame)
+        /// Smoothed for display, and as detected for measuring.
+        case pose(PoseFrame, raw: PoseFrame)
         /// A frame was analyzed and nobody was visible.
         case nobody
         /// The camera at this position is connected to the session.
@@ -176,7 +177,7 @@ extension CameraCapture: AVCaptureVideoDataOutputSampleBufferDelegate {
         // The queue may not drain its own pool for a long time at 60 frames per second.
         let frame = autoreleasepool { try? detector.detect(in: image, timestamp: time) }
         if let frame {
-            continuation.yield(.pose(smoother.smooth(frame)))
+            continuation.yield(.pose(smoother.smooth(frame), raw: frame))
         } else {
             continuation.yield(.nobody)
         }

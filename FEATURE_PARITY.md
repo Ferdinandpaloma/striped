@@ -11,7 +11,7 @@ Status: **Done** = built and tested in simulators. **Partial** / **Missing** = s
 | Metronome: takeaway, top, impact; four full-swing paces, 2:1 short game; sounds (free) | Named paces, adjustable ratio, two sounds, 2:1 short game | Done, HW | How it sounds needs a check on devices | |
 | Practice modes by club, metronome set to match (free) | 8 clubs with own targets; metronome follows the club | Done | | |
 | Spoken shot labels such as "seven iron", off by default | On-device recognition of English club names, off by default | Done, HW | Never run with a real microphone | |
-| Hip turn and sway (Premium) | Hip turn, turn at impact, tilt, rate, sway indicator | Done, HW | Sway is an indicator, not a distance | |
+| Hip turn and sway (Premium) | Hip turn, turn at impact, tilt, rate, sway indicator | Done, HW | From the phone in a pocket, sway is an indicator, not a distance. Camera mode estimates it in inches, not validated | |
 | Head turn, forward/back, up/down (Premium) | Head turn, nod, tilt, stability | Done, HW | Orientation only; headphones cannot measure displacement | |
 | Swing plane and hand path (Premium) | Hand plane angle, estimated path figure and compact path | Done, HW | | |
 | Wrist speed (Premium) | Peak wrist speed, estimated | Done, HW | | |
@@ -32,4 +32,4 @@ Status: **Done** = built and tested in simulators. **Partial** / **Missing** = s
 | Device readiness screen | Sensors screen | Done, HW | | |
 
 ## Only in Swingwright
-Bluetooth arm sensors for the second arm, camera pose mode, raw data export, diagnostics with a detection tuning screen, swing comparison, provenance and confidence on every number, dual-sensor sequencing, no account, no subscription.
+Bluetooth arm sensors for the second arm, camera pose mode with estimated hip sway, raw data export, diagnostics with a detection tuning screen, swing comparison, provenance and confidence on every number, dual-sensor sequencing, no account, no subscription.

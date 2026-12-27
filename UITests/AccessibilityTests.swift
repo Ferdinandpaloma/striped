@@ -30,6 +30,7 @@ final class AccessibilityTests: XCTestCase {
             ("Goal", "Change goal", ["-openGoal", "-goal", "steadyTempo", "-sampleCoach"]),
             ("Drills", "Count it out", ["-openDrills"]),
             ("Drill", "Start practice with this drill", ["-openDrill"]),
+            ("Camera review", "hips seen from above", ["-openCamera", "-cameraReview"]),
         ])
     }
 

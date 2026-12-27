@@ -1,12 +1,13 @@
 import SwiftUI
+import SwingCamera
 import SwingCore
 
-/// Hips seen from above: address dashed, the top in blue, estimated impact in rust. The sideways scale stays empty,
-/// because a phone cannot measure how far the hips move.
+/// Hips seen from above: address dashed, the top in blue, estimated impact in rust. A phone in a pocket measures only the
+/// turn and a camera only the sway, so either can be missing; the sideways scale is empty without sway.
 struct HipTurnView: View {
     struct Turn: Hashable {
-        /// Degrees away from the target at the top.
-        var top: Double
+        /// Degrees away from the target at the top. nil when only sway was measured.
+        var top: Double?
         /// Degrees open at impact; negative is still turned away.
         var impact: Double?
         /// The recorded motion, when there is one.
@@ -14,9 +15,18 @@ struct HipTurnView: View {
         /// Seconds.
         var backswing = 0.8
         var downswing = 0.27
+        var sway: CameraSway?
+
+        var hasImpact: Bool { impact != nil || sway?.impact != nil }
+        /// Degrees away from the target, and inches toward it.
+        fileprivate struct Pose { var away = 0.0, sway = 0.0 }
+        fileprivate var atTop: Pose { Pose(away: top ?? 0, sway: sway?.top ?? 0) }
+        fileprivate var atImpact: Pose? { hasImpact ? Pose(away: -(impact ?? 0), sway: sway?.impact ?? 0) : nil }
+        fileprivate func pose(at time: Double) -> Pose { Pose(away: away(at: time), sway: sway?.inches(at: time) ?? 0) }
 
         /// Degrees away from the target, some seconds after takeaway. Holds at impact.
         func away(at time: Double) -> Double {
+            guard let top else { return 0 }
             if let curve { return -curve.value(at: time / max(0.1, backswing + downswing)) }
             func ease(_ x: Double) -> Double { let x = min(1, max(0, x)); return x * x * (3 - 2 * x) }
             guard time > backswing, let impact else { return top * ease(time / max(0.1, backswing)) }
@@ -39,7 +49,7 @@ struct HipTurnView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             TimelineView(.animation(paused: started == nil)) { timeline in
-                let moving = started.map { start in turns.map { $0.away(at: timeline.date.timeIntervalSince(start)) } }
+                let moving = started.map { start in turns.map { $0.pose(at: timeline.date.timeIntervalSince(start)) } }
                 HipDrawing(turns: turns, moving: moving, mirror: handedness.mirror, isFromAddress: angle == .address)
             }
                 .frame(height: 260)
@@ -98,13 +108,19 @@ struct HipTurnView: View {
             .foregroundStyle(Palette.ink).frame(minHeight: 44).contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Shows the turn at its real speed")
+        .accessibilityHint("Shows the hips at their real speed")
     }
 
     private var words: String {
-        let top = "Drawing: hips seen from above, turned \(Int(average.top.rounded())) degrees away from the target at the top"
-        guard let impact = average.impact else { return top }
-        return top + ", and \(Int(abs(impact).rounded())) degrees \(impact >= 0 ? "open" : "closed") at estimated impact"
+        var parts = ["Drawing: hips seen from above"]
+        if let top = average.top { parts.append("turned \(Int(top.rounded())) degrees away from the target at the top") }
+        if let impact = average.impact { parts.append("\(Int(abs(impact).rounded())) degrees \(impact >= 0 ? "open" : "closed") at estimated impact") }
+        func inches(_ value: Double) -> String { String(format: "%.1f inches %@ the target", abs(value), value >= 0 ? "toward" : "away from") }
+        if let sway = average.sway {
+            parts.append("moved \(inches(sway.top)) at the top")
+            if let impact = sway.impact { parts.append("\(inches(impact)) at estimated impact") }
+        }
+        return parts.formatted(.list(type: .and))
     }
 
     private func cancel() { task?.cancel(); task = nil; started = nil }
@@ -113,7 +129,7 @@ struct HipTurnView: View {
     private func replay() {
         cancel()
         started = .now
-        let longest = turns.map { $0.backswing + ($0.impact == nil ? 0 : $0.downswing) }.max() ?? 1
+        let longest = turns.map { $0.backswing + ($0.hasImpact ? $0.downswing : 0) }.max() ?? 1
         task = Task {
             try? await Task.sleep(for: .seconds(longest + 0.1))
             if !Task.isCancelled { started = nil }
@@ -123,18 +139,20 @@ struct HipTurnView: View {
 
 private struct HipDrawing: View {
     let turns: [HipTurnView.Turn]
-    /// Degrees away from the target for each swing during a replay.
-    let moving: [Double]?
+    /// Where each swing's hips are during a replay.
+    let moving: [HipTurnView.Turn.Pose]?
     /// 1 for a right-hander, −1 for a left-hander.
     let mirror: Double
     let isFromAddress: Bool
 
     /// Half of the pelvis is 1, or 7.1 inches.
-    private static let inch = 1 / 7.1
+    private nonisolated static let inch = 1 / 7.1
 
     var body: some View {
         Canvas { context, size in
-            let pen = Pen(context: context), unit = min(size.height / 2.95, size.width / 3.6)
+            let pen = Pen(context: context), furthest = turns.flatMap { [$0.atTop.sway, $0.atImpact?.sway ?? 0] }.map(abs).max() ?? 0
+            // Smaller when a wide sway would leave the drawing.
+            let unit = min(size.height / max(2.95, 2.1 + 2 * min(12, furthest) * Self.inch), size.width / 3.6)
             let centre = CGPoint(x: size.width / 2 - (isFromAddress ? 0 : mirror * unit * 0.1), y: size.height / 2 + (isFromAddress ? unit * 0.15 : 0))
             /// From distances toward the target and toward the ball.
             func place(_ target: Double, _ ball: Double) -> CGPoint {
@@ -142,25 +160,25 @@ private struct HipDrawing: View {
                     : CGPoint(x: centre.x + mirror * ball * unit, y: centre.y - target * unit)
             }
             /// From distances toward the lead hip and the front of a body turned away from the target.
-            func onBody(_ lead: Double, _ front: Double, _ degrees: Double) -> CGPoint {
-                let a = degrees * .pi / 180
-                return place(lead * cos(a) - front * sin(a), lead * sin(a) + front * cos(a))
+            func onBody(_ lead: Double, _ front: Double, _ pose: HipTurnView.Turn.Pose) -> CGPoint {
+                let a = pose.away * .pi / 180
+                return place(pose.sway * Self.inch + lead * cos(a) - front * sin(a), lead * sin(a) + front * cos(a))
             }
-            func pelvis(_ degrees: Double) -> [CGPoint] {
+            func pelvis(_ pose: HipTurnView.Turn.Pose) -> [CGPoint] {
                 let r = 0.45
                 let ends = (0...40).map { i -> CGPoint in
                     let a = Double(i) / 40 * .pi
-                    return onBody(1 - r + r * sin(a), r * cos(a), degrees)
+                    return onBody(1 - r + r * sin(a), r * cos(a), pose)
                 } + (0...40).map { i -> CGPoint in
                     let a = Double(i) / 40 * .pi
-                    return onBody(-(1 - r) - r * sin(a), -r * cos(a), degrees)
+                    return onBody(-(1 - r) - r * sin(a), -r * cos(a), pose)
                 }
                 return ends + [ends[0]]
             }
-            func hips(_ degrees: Double, _ color: Color, width: Double = 1.3) {
-                pen.line(pelvis(degrees), color, width: width)
-                pen.line([onBody(0, 0, degrees), onBody(0, 0.66, degrees)], color, width: width)
-                pen.dot(onBody(0.86, 0, degrees), 4, color)
+            func hips(_ pose: HipTurnView.Turn.Pose, _ color: Color, width: Double = 1.3) {
+                pen.line(pelvis(pose), color, width: width)
+                pen.line([onBody(0, 0, pose), onBody(0, 0.66, pose)], color, width: width)
+                pen.dot(onBody(0.86, 0, pose), 4, color)
             }
             func label(_ text: String, _ at: CGPoint, _ anchor: UnitPoint = .center, _ font: Font = .aside) {
                 context.draw(Text(text).font(font).foregroundStyle(Palette.inkSecondary), at: at, anchor: anchor)
@@ -172,24 +190,33 @@ private struct HipDrawing: View {
                 pen.line([heel, toe], Palette.shade, width: unit * 0.4)
                 pen.line([place(side * 1.13, 0.27), toe], Palette.shade, width: unit * 0.47)
             }
-            pen.line(pelvis(0), Palette.inkSecondary, width: 1.3, dash: [3, 4])
+            let address = HipTurnView.Turn.Pose()
+            pen.line(pelvis(address), Palette.inkSecondary, width: 1.3, dash: [3, 4])
             pen.line([place(0, 0), place(0, 0.6)], Palette.inkSecondary, width: 1, dash: [3, 4])
-            pen.ring(onBody(0.86, 0, 0), 4, Palette.inkSecondary, width: 1.3)
+            pen.ring(onBody(0.86, 0, address), 4, Palette.inkSecondary, width: 1.3)
 
             if let moving {
-                for degrees in moving { hips(degrees, Palette.ink.opacity(0.8)) }
+                for pose in moving { hips(pose, Palette.ink.opacity(0.8)) }
             } else {
-                for turn in turns { if let impact = turn.impact { hips(-impact, Palette.downswing) } }
-                for turn in turns { hips(turn.top, Palette.backswing) }
+                for turn in turns { if let impact = turn.atImpact { hips(impact, Palette.downswing) } }
+                for turn in turns { hips(turn.atTop, Palette.backswing) }
             }
 
-            // Sideways scale in inches. Nothing is plotted on it.
+            // Sideways scale in inches.
             let scale = isFromAddress ? -1.12 : 1.38
             pen.line([place(-6 * Self.inch, scale), place(6 * Self.inch, scale)], Palette.inkSecondary, width: 1, dash: [1, 2])
             for inches in stride(from: -4.0, through: 4, by: 2) {
                 let length = inches == 0 ? 0.08 : 0.045
                 pen.line([place(inches * Self.inch, scale - length), place(inches * Self.inch, scale + length)], inches == 0 ? Palette.ink : Palette.inkSecondary, width: inches == 0 ? 2 : 1)
                 if inches != 0 { label("\(Int(abs(inches)))", place(inches * Self.inch, scale + (isFromAddress ? -0.17 : 0.17)), .center, .label) }
+            }
+            if moving == nil {
+                // Clamped to the ends of the scale, which would otherwise run into its labels.
+                func mark(_ inches: Double, _ color: Color) { pen.dot(place(min(6, max(-6, inches)) * Self.inch, scale), 3.5, color) }
+                for turn in turns {
+                    if let sway = turn.sway { mark(sway.top, Palette.backswing) }
+                    if let impact = turn.sway?.impact { mark(impact, Palette.downswing) }
+                }
             }
             if isFromAddress {
                 label("in.", place(-7.6 * Self.inch, scale), .center, .label)

@@ -34,7 +34,7 @@ Hard cases added since: short putts are up to 10% off in tempo. A 0.1 s data gap
 - Forearm rotation assumes the watch's X axis runs along the forearm. Putting plane angle is unreliable and gets low confidence.
 - Tempo from the iPhone alone usually has too little confidence for coaching notes.
 - Exports contain the golfer's notes and swing labels.
-- Not checked: VoiceOver by hand, watch large text, system-rendered widgets, Lock Screen and Dynamic Island, sounds by ear, spoken club names, camera capture, Bluetooth pairing, real permission prompts.
+- Not checked: VoiceOver by hand, watch large text, system-rendered widgets, Lock Screen and Dynamic Island, sounds by ear, spoken club names, camera capture, camera sway against a known distance, Bluetooth pairing, real permission prompts.
 - The accessibility audit skips some findings that were checked by eye; the list and reasons are in `UITests/AccessibilityTests.swift`.
 - UI tests can time out when the Mac is heavily loaded or sleeps. Run them with `caffeinate -i`.
 

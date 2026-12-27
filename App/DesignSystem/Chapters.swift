@@ -51,8 +51,13 @@ struct ChapterIcon: View {
 
 /// Steps through the average and every swing. nil is the average.
 struct SwingStepper: View {
-    let swings: [SwingRecord]
-    @Binding var selection: UUID?
+    private let swings: [(id: UUID, index: Int)]
+    @Binding private var selection: UUID?
+
+    init(swings: [SwingRecord], selection: Binding<UUID?>) {
+        self.init(numbered: swings.map { ($0.id, $0.index) }, selection: selection)
+    }
+    init(numbered swings: [(id: UUID, index: Int)], selection: Binding<UUID?>) { self.swings = swings; _selection = selection }
 
     private var position: Int { selection.flatMap { id in swings.firstIndex { $0.id == id } }.map { $0 + 1 } ?? 0 }
     private func title(_ position: Int) -> String { position == 0 ? "Average" : "Swing \(swings[position - 1].index)" }
@@ -65,7 +70,7 @@ struct SwingStepper: View {
             Menu {
                 Picker("Show", selection: $selection) {
                     Text("Average").tag(UUID?.none)
-                    ForEach(swings) { Text("Swing \($0.index)").tag(UUID?.some($0.id)) }
+                    ForEach(swings, id: \.id) { Text("Swing \($0.index)").tag(UUID?.some($0.id)) }
                 }
             } label: {
                 HStack(spacing: 6) {
@@ -154,7 +159,7 @@ struct StatStrip: View {
     private func view(_ cell: StatCell, in group: Group) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(cell.label).textCase(.uppercase).font(.label).foregroundStyle(Palette.inkSecondary)
-            figure(cell)
+            figure(cell).fixedSize(horizontal: false, vertical: true)
             if let note = cell.note { Text(note).font(.unit).foregroundStyle(Palette.inkSecondary) }
         }
         .padding(.horizontal, 9).padding(.vertical, 8)

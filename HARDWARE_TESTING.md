@@ -155,6 +155,18 @@ One hour with watch, iPhone and headphones, starting above 80 %.
 
 There is no pass mark yet. These figures are the first real accuracy data the app will have.
 
+## 18. Camera sway
+Not tried on a device yet. Stand the iPhone on a tripod straight in front of the ball, facing your chest, at hip height and level, about 3 m away, so that you are in view from head to feet. Use bright light, which the 60 fps capture needs. Enter your height in Profile first.
+- [ ] **18.1** Practice › Open camera mode › record a swing. *Expect:* you can follow the spoken prompts without seeing the screen: stand up straight, then swing when ready. The review shows sway at the top and at impact in inches.
+- [ ] **18.2** Without a height, or without standing up straight first, *expect* an explanation and no inches.
+- [ ] **18.3** Still test: turn back and through slowly with your hips against a chair or wall that stops them sliding, 3 times. *Expect:* close to 0 in. Sway: ____ / ____ / ____ in.
+- [ ] **18.4** Known movement: mark 2 in and 4 in from your address position on a doorframe or with a tape. Make slow swings in which your hips move to a mark at the top, 3 times each. Shown at 2 in: ____ / ____ / ____. At 4 in: ____ / ____ / ____.
+- [ ] **18.5** Repeat 18.4 with the phone about 1 m further away. *Expect:* the same inches. If they change with distance, the scale is wrong.
+- [ ] **18.6** Direction: moving away from the target reads "away", toward it "toward". The outlines slide the same way. Repeat with the other handedness setting and a mirrored swing.
+- [ ] **18.7** Film 10 full swings at 240 fps from next to the phone, with a tape measure or stick of known length at your hips' distance. Compare hip movement at the top and at impact with the app, and write down each difference with its sign.
+
+*Send:* the measured and shown values, your distance and the light. There is no pass mark yet: until 18.4 and 18.7 are done, sway in inches is an unvalidated estimate.
+
 ## Collecting real swings and tuning
 1. Keep **Keep raw recordings** on. Record one club per session, 20 to 30 swings, in one place.
 2. During the session, mark every missed swing at once and remove every false one. These marks are what tuning is judged by.
@@ -172,7 +184,8 @@ There is no pass mark yet. These figures are the first real accuracy data the ap
 ## Known limits
 - Impact is estimated from wrist motion. No sensor sees the ball or the club head.
 - Headphones give head orientation, not position, so head sway cannot be measured.
-- A phone in a pocket moves with clothing and thigh. Hip turn is an estimate. Hip sway is a push indicator, not a distance.
+- A phone in a pocket moves with clothing and thigh. Hip turn is an estimate. Hip sway is a push indicator, not a distance. Sway in inches comes only from camera mode, as an estimate.
+- Camera sway needs a camera that faces your chest and takes its scale from your height. A camera at an angle reads too little.
 - Each sensor has its own arbitrary heading, so only changes from address are compared.
 - Detection limits were chosen with generated swings and will need changes.
 

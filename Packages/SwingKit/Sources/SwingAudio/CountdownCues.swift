@@ -1,12 +1,13 @@
 import AVFAudio
 import Foundation
 
-/// Short tones for a golfer who cannot see the screen, for example in front of the back camera.
+/// Short tones and spoken steps for a golfer who cannot see the screen, for example in front of the back camera.
 @MainActor
 public final class CountdownCues {
     public enum Cue: Sendable { case tick, start, end }
 
     private let player = ChimePlayer()
+    private let synthesizer = AVSpeechSynthesizer()
     private var release: Task<Void, Never>?
 
     public init() {}
@@ -22,6 +23,30 @@ public final class CountdownCues {
             guard !Task.isCancelled else { return }
             await AudioSessionCoordinator.shared.deactivate(.cue)
         }
+    }
+
+    /// Reads a short English instruction aloud. A new one replaces the one still being said.
+    public func say(_ text: String, volume: Double) {
+        guard volume > 0 else { return }
+        release?.cancel()
+        release = Task { [synthesizer] in
+            do { try await AudioSessionCoordinator.shared.activate(.cue) } catch { return }
+            guard !Task.isCancelled else { return }
+            if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
+            let utterance = AVSpeechUtterance(string: text)
+            let language = AVSpeechSynthesisVoice.currentLanguageCode()
+            utterance.voice = AVSpeechSynthesisVoice(language: language.hasPrefix("en") ? language : "en-US")
+            utterance.volume = Float(min(1, volume))
+            synthesizer.speak(utterance)
+            // Longer than any instruction takes to say.
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            await AudioSessionCoordinator.shared.deactivate(.cue)
+        }
+    }
+
+    public func stopSpeaking() {
+        if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
     }
 }
 

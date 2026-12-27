@@ -3,6 +3,24 @@ import SwingCore
 import SwingSensors
 import SwingSession
 
+/// The golfer's height, which turns pixels into inches in camera mode.
+struct HeightPicker: View {
+    @Binding var selection: Double?
+
+    var body: some View {
+        Picker("Height", selection: $selection) {
+            Text("Not set").tag(Double?.none)
+            ForEach(54...84, id: \.self) { inches in Text(Self.text(inches)).tag(Double?.some(Double(inches))) }
+        }
+    }
+
+    private static func text(_ inches: Int) -> String {
+        let feet = "\(inches / 12) ft \(inches % 12) in"
+        guard Locale.current.measurementSystem == .metric else { return feet }
+        return "\(Int((Double(inches) * 2.54).rounded())) cm (\(feet))"
+    }
+}
+
 struct SettingsView: View {
     private enum Route: Hashable { case targets, audio, sensors, diagnostics, export, backup, privacy }
     @Environment(PracticeController.self) private var controller
@@ -19,6 +37,7 @@ struct SettingsView: View {
                     Picker("Play", selection: Binding(get: { controller.settings.handedness }, set: {
                         controller.settings.handedness = $0; controller.settings.watchWrist = $0.leadWrist
                     })) { Text("Right-handed").tag(Handedness.right); Text("Left-handed").tag(Handedness.left) }
+                    HeightPicker(selection: $controller.settings.heightInches)
                     Picker("Watch wrist", selection: $controller.settings.watchWrist) { Text("Left").tag(WristSide.left); Text("Right").tag(WristSide.right) }
                     Picker("Digital Crown side", selection: $controller.settings.watchCrown) { Text("Left").tag(CrownSide.left); Text("Right").tag(CrownSide.right) }
                     Picker("iPhone position", selection: $controller.settings.phonePlacement) { ForEach(PhonePlacement.allCases, id: \.self) { Text($0.shortName) } }
